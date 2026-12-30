@@ -163,10 +163,12 @@ def update_job(db, jid, **changes):
     db.commit()
 
 
-def reconcile(db, slots, cfg, now, healthy):
+def reconcile(db, slots, cfg, now, healthy, pending_only=False):
     for row in db.execute(
         "SELECT * FROM jobs WHERE state IN ('Pending','Managed')"
     ).fetchall():
+        if pending_only and (row["state"] != "Pending" or row["created"] < now - 86400):
+            continue
         job = dict(row)
         jid = job["id"]
         try:
@@ -206,6 +208,8 @@ def reconcile(db, slots, cfg, now, healthy):
                     and s["kind"] == job["kind"]
                 ):
                     s.update(path=f["path"], status="Managed")
+            if pending_only:
+                continue
             reason = ""
             if job["pinned"]:
                 reason = "Keep forever"
@@ -404,3 +408,18 @@ def submit_proposals(db, cfg, now, proposals):
                 else "Verify provider response",
             )
             break
+
+
+def poll_imports(db, lineup, now):
+    """Check new imports without another EPG fetch, search or cleanup pass."""
+    if not db.execute(
+        "SELECT 1 FROM jobs WHERE state='Pending' AND created>=?", (now - 86400,)
+    ).fetchone():
+        return
+    slots = [s for ch in lineup.values() for s in ch["slots"]]
+    cfg = settings(db)
+    reconcile(db, slots, cfg, now, False, pending_only=True)
+    report = load(db, "report", {})
+    if report:
+        report["proposals"] = plan([s for s in slots if s["end"] > now], cfg)
+        save(db, "report", report)

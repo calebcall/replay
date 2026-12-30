@@ -43,7 +43,9 @@ def api(provider, method, route, body=None, **params):
         timeout=20,
         allow_redirects=False,
     )
-    require(200 <= r.status_code < 300, f"Provider {method} {route} HTTP {r.status_code}")
+    require(
+        200 <= r.status_code < 300, f"Provider {method} {route} HTTP {r.status_code}"
+    )
     return r.json() if r.content else {}
 
 
@@ -276,7 +278,16 @@ def inspect_file(job, db):
             queued = api(p, "GET", "/queue/details", seriesId=obj["id"])
             for item in queued:
                 if item.get("episodeId") == ep["id"]:
-                    raise Hold("Sonarr queue · " + str(item.get("status", "pending")))
+                    state = item.get("trackedDownloadState", "")
+                    size = item.get("size", 0)
+                    pct = (
+                        f" · {100 * (1 - item['sizeleft'] / size):.1f}%"
+                        if size and item.get("sizeleft") is not None
+                        else ""
+                    )
+                    raise Hold(
+                        f"Sonarr queue · {item.get('status', 'pending')} · {state}{pct}"
+                    )
             status = api(p, "GET", "/command/" + str(int(job["remote"])))
             raise Hold(
                 "Episode search " + str(status["status"]) + " · waiting for file"

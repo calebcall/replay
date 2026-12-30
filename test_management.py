@@ -253,3 +253,18 @@ class Management(TestCase):
             self.assertEqual(m.settings(self.db), cfg)
             submit.assert_called_once()
             self.assertEqual(submit.call_args.args[0]["episode"], 5)
+
+    def test_poll_updates_slot_without_submitting_again(self):
+        with patch.object(providers, "submit", return_value=37) as send:
+            m.run(self.db, self.result, self.cfg, self.now)
+            f = dict(file_id=1, path="/test/file", size=4, identity="expected")
+            with (
+                patch.object(providers, "inspect_file", return_value=f),
+                patch.object(providers, "api") as api,
+            ):
+                m.poll_imports(self.db, self.result, self.now + 60)
+                m.poll_imports(self.db, self.result, self.now + 120)
+                self.assertEqual(self.slot["path"], "/test/file")
+                self.assertFalse(m.load(self.db, "report", {})["proposals"])
+                send.assert_called_once()
+                api.assert_not_called()

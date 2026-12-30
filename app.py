@@ -139,9 +139,17 @@ def refresh():
                     manager.save(db, "report", dict(report, healthy=False))
             except Exception:
                 logging.error("Cannot update scan status")
-        controls.wake.wait(
-            max(60, int(env.get("REFRESH_SECONDS", "1800"))) if SOURCE else 60
-        )
+        interval = max(60, int(env.get("REFRESH_SECONDS", "1800"))) if SOURCE else 60
+        deadline = time.monotonic() + interval
+        while not controls.wake.wait(min(60, max(0, deadline - time.monotonic()))):
+            if time.monotonic() >= deadline:
+                break
+            if SOURCE and snapshot and not problem:
+                try:
+                    with closing(manager.connect()) as db:
+                        manager.poll_imports(db, snapshot, int(time.time()))
+                except Exception:
+                    logging.error("Unable to check pending imports")
         controls.wake.clear()
 
 
