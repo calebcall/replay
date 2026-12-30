@@ -1,0 +1,355 @@
+"""SQLite request journal and fail-closed retention policy."""
+
+import json
+import os
+import sqlite3
+import time
+
+import providers
+from lineup import CHANNELS, DATA
+
+env = os.environ
+OPTIONS = {
+    "series": ["off", "sonarr", "silo", "seerr"],
+    "movie": ["off", "radarr", "silo", "seerr"],
+}
+LIMITS = {
+    "hours": (1, 336),
+    "grace": (1, 8760),
+    "daily": (0, 500),
+    "budget": (1, 100000),
+    "series_quality": (1, 10000),
+    "movie_quality": (1, 10000),
+}
+DEFAULT = dict(
+    series="off",
+    movie="off",
+    hours=48,
+    grace=48,
+    daily=int(env.get("DAILY_LIMIT", "3")),
+    budget=500,
+    series_quality=1,
+    movie_quality=1,
+    channels=sorted(CHANNELS),
+    mapping={},
+)
+
+
+def connect():
+    DATA.mkdir(exist_ok=True, parents=True)
+    db = sqlite3.connect(DATA / "rewind.db", timeout=10)
+    db.row_factory = sqlite3.Row
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS settings(name TEXT PRIMARY KEY,value TEXT);
+    CREATE TABLE IF NOT EXISTS parents(provider TEXT,external INTEGER,url TEXT,remote INTEGER,path TEXT,PRIMARY KEY(provider,external));
+    CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY, key TEXT, provider TEXT,external INTEGER,
+      label TEXT,title TEXT,kind TEXT,season INTEGER,episode INTEGER,year INTEGER,state TEXT,created INTEGER,
+      last_end INTEGER,remote TEXT,pinned INTEGER DEFAULT 0,file_id INTEGER,path TEXT,size INTEGER DEFAULT 0,
+      identity TEXT,reason TEXT DEFAULT '',candidate INTEGER DEFAULT 0);
+    CREATE UNIQUE INDEX IF NOT EXISTS active_key ON jobs(key) WHERE state!='Removed';
+    """)
+    return db
+
+
+def load(db, name, default):
+    row = db.execute("SELECT value FROM settings WHERE name=?", (name,)).fetchone()
+    return json.loads(row[0]) if row else default
+
+
+def save(db, name, obj):
+    db.execute("INSERT OR REPLACE INTO settings VALUES(?,?)", (name, json.dumps(obj)))
+    db.commit()
+
+
+def settings(db):
+    return {**DEFAULT, **load(db, "config", {})}
+
+
+def validate(data):
+    cfg = {k: int(data[k]) for k in LIMITS}
+    for k, (lo, hi) in LIMITS.items():
+        if not lo <= cfg[k] <= hi:
+            raise ValueError(k)
+    for k, opts in OPTIONS.items():
+        if data[k] not in opts:
+            raise ValueError(k)
+        cfg[k] = data[k]
+    cfg["channels"] = sorted(
+        set(x.strip() for x in data["channels"].split(",") if x.strip())
+    )
+    if not cfg["channels"]:
+        raise ValueError("channels")
+    m = json.loads(data["mapping"])
+    if not isinstance(m, dict) or len(m) > 500:
+        raise ValueError("mapping")
+    for label, ids in m.items():
+        if (
+            not label.startswith(("series:", "movie:"))
+            or not isinstance(ids, dict)
+            or not ids
+            or any(
+                k not in ("tvdb", "tmdb") or type(v) != int or not 0 < v < 2**31
+                for k, v in ids.items()
+            )
+        ):
+            raise ValueError("mapping")
+    cfg["mapping"] = m
+    return cfg
+
+
+def label(s):
+    return (
+        "series:" + s["title"]
+        if s["kind"] == "series"
+        else f"movie:{s['title']}:{s['year']}"
+    )
+
+
+def complete(result, cfg, now):
+    if not cfg["channels"] or set(result) != set(cfg["channels"]):
+        return False
+    for ch in result.values():
+        end = now
+        for s in ch["slots"]:
+            if s["start"] > end or not s["title"]:
+                return False
+            end = s["end"]
+        if end < now + cfg["hours"] * 3600:
+            return False
+    return True
+
+
+def plan(slots, cfg):
+    groups = {}
+    for s in sorted(slots, key=lambda x: x["start"]):
+        if (
+            s["path"]
+            or s["status"] not in ("No file match", "Proposed")
+            or not s["kind"]
+        ):
+            continue
+        kind = s["kind"]
+        provider = cfg[kind]
+        lab = label(s)
+        typ = "tvdb" if provider == "sonarr" else "tmdb"
+        tid = cfg["mapping"].get(lab, {}).get(typ)
+        ep = s["episode"] if provider == "sonarr" else 0
+        key = json.dumps([lab, s["season"], ep])
+        if key in groups:
+            groups[key]["last_end"] = max(s["end"], groups[key]["last_end"])
+            continue
+        groups[key] = dict(
+            key=key,
+            label=lab,
+            title=s["title"],
+            kind=kind,
+            season=s["season"],
+            episode=ep,
+            year=s["year"],
+            provider=provider,
+            external=tid,
+            quality=cfg[kind + "_quality"],
+            start=s["start"],
+            last_end=s["end"],
+            identifier=typ,
+            source_episode=s["episode"],
+        )
+    return list(groups.values())
+
+
+def update_job(db, jid, **changes):
+    fields = ",".join(k + "=?" for k in changes)
+    db.execute("UPDATE jobs SET " + fields + " WHERE id=?", (*changes.values(), jid))
+    db.commit()
+
+
+def reconcile(db, slots, cfg, now, healthy):
+    for row in db.execute(
+        "SELECT * FROM jobs WHERE state IN ('Pending','Managed')"
+    ).fetchall():
+        job = dict(row)
+        jid = job["id"]
+        try:
+            # Include new repeat airings even when the permanent library now has a copy.
+            relevant = [
+                s
+                for s in slots
+                if s["title"].casefold() == job["title"].casefold()
+                and (
+                    not s["kind"]
+                    or (s["season"] == job["season"] and s["episode"] == job["episode"])
+                )
+            ]
+            last = max([job["last_end"]] + [s["end"] for s in relevant])
+            update_job(db, jid, last_end=last)
+            f = providers.inspect_file(job, db)
+            if not f:
+                update_job(db, jid, reason="Waiting for file", candidate=0)
+                continue
+            fields = {k: f[k] for k in ("path", "size", "identity", "file_id")}
+            if job["state"] == "Pending":
+                update_job(
+                    db,
+                    jid,
+                    state="Managed",
+                    last_end=max(now, last),
+                    reason="Imported",
+                    **fields,
+                )
+            elif any(job[k] != v for k, v in fields.items()):
+                update_job(db, jid, state="Review", reason="File changed", candidate=0)
+                continue
+            for s in relevant:
+                if (
+                    label(s) == job["label"]
+                    and not s["path"]
+                    and s["kind"] == job["kind"]
+                ):
+                    s.update(path=f["path"], status="Managed")
+            reason = ""
+            if job["pinned"]:
+                reason = "Keep forever"
+            elif relevant:
+                reason = "Scheduled"
+            elif not healthy:
+                reason = "Guide incomplete"
+            elif (
+                cfg[job["kind"]] != job["provider"]
+                or cfg["mapping"]
+                .get(job["label"], {})
+                .get("tvdb" if job["provider"] == "sonarr" else "tmdb")
+                != job["external"]
+            ):
+                reason = "Configuration changed"
+            elif now < last + cfg["grace"] * 3600 or job["state"] == "Pending":
+                reason = "Grace period"
+            if reason:
+                update_job(db, jid, reason=reason, candidate=0)
+                continue
+            if (
+                env.get("AUTO_CLEANUP") != "true"
+                or not job["candidate"]
+                or now - job["candidate"] < 3600
+            ):
+                update_job(
+                    db, jid, reason="Would remove", candidate=job["candidate"] or now
+                )
+                continue
+            # Persist intent before sending any destructive request. Never replay uncertain writes.
+            if providers.inspect_file(job, db) != f:
+                raise providers.Hold("File changed")
+            db.execute("BEGIN IMMEDIATE")
+            if (
+                db.execute("SELECT pinned FROM jobs WHERE id=?", (jid,)).fetchone()[0]
+                or settings(db) != cfg
+            ):
+                db.rollback()
+                continue
+            update_job(db, jid, state="Review", reason="Verify removal")
+            providers.api(job["provider"], "DELETE", f["route"])
+            update_job(db, jid, state="Removed", reason="Expired", size=0, path=None)
+        except Exception as e:
+            update_job(
+                db,
+                jid,
+                reason=str(e) if isinstance(e, providers.Hold) else "Check provider",
+                candidate=0,
+            )
+
+
+def run(db, result, cfg, now, valid=True):
+    slots = [s for ch in result.values() for s in ch["slots"]]
+    healthy = valid and complete(result, cfg, now)
+    # An unsuccessful scan invalidates any earlier removal confirmation.
+    if not healthy:
+        db.execute("UPDATE jobs SET candidate=0")
+        db.commit()
+    if settings(db) != cfg:
+        return
+    reconcile(db, slots, cfg, now, healthy)
+    save(
+        db,
+        "schedule",
+        {
+            key: [
+                {
+                    k: s[k]
+                    for k in (
+                        "title",
+                        "kind",
+                        "season",
+                        "episode",
+                        "year",
+                        "start",
+                        "end",
+                        "status",
+                    )
+                }
+                for s in ch["slots"]
+            ]
+            for key, ch in result.items()
+        },
+    )
+    proposals = plan(slots, cfg)
+    save(
+        db,
+        "report",
+        dict(healthy=healthy, updated=now, proposals=proposals, channels=list(result)),
+    )
+    if not valid or not cfg["channels"] or env.get("AUTO_REQUEST") != "true":
+        return
+    for j in proposals:
+        if (DATA / "requests.db").exists() and j["provider"] == "silo":
+            legacy = sqlite3.connect(DATA / "requests.db")
+            try:
+                if legacy.execute(
+                    "SELECT 1 FROM sent WHERE key=?",
+                    (f"{j['kind']}:{j['external']}:{j['season']}",),
+                ).fetchone():
+                    continue
+            finally:
+                legacy.close()
+        if not j["external"] or j["provider"] == "off" or j["last_end"] <= time.time():
+            continue
+        if settings(db) != cfg:
+            return
+        if (
+            db.execute(
+                "SELECT count(*) FROM jobs WHERE created>=?", (now // 86400 * 86400,)
+            ).fetchone()[0]
+            >= cfg["daily"]
+        ):
+            break
+        if (
+            db.execute("SELECT coalesce(sum(size),0) FROM jobs").fetchone()[0]
+            >= cfg["budget"] * 10**9
+        ):
+            break
+        if db.execute(
+            "SELECT 1 FROM jobs WHERE label=? AND season=? AND (episode=0 OR episode=? OR ?=0) AND state!='Removed'",
+            (j["label"], j["season"], j["episode"], j["episode"]),
+        ).fetchone():
+            continue
+        cols = "key,provider,external,label,title,kind,season,episode,year,last_end"
+        cur = db.execute(
+            f"INSERT INTO jobs({cols},state,created) VALUES(?,?,?,?,?,?,?,?,?,?,'Review',?)",
+            (*[j[k] for k in cols.split(",")], now),
+        )
+        db.commit()
+        try:
+            remote = providers.submit(dict(j, episode=j["source_episode"]), db)
+            update_job(
+                db,
+                cur.lastrowid,
+                remote=remote,
+                state="Protected" if j["provider"] in ("silo", "seerr") else "Pending",
+            )
+        except Exception as e:
+            update_job(
+                db,
+                cur.lastrowid,
+                reason=str(e)
+                if isinstance(e, providers.Hold)
+                else "Verify provider response",
+            )
+            break

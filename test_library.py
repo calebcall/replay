@@ -24,7 +24,9 @@ class LibraryTests(TestCase):
             for i, slot in enumerate(slots):
                 slot.update(start=i * 60, end=i * 60 + 60, path=None)
                 library.resolve(slot)
-            self.assertEqual([s["status"] for s in slots], ["Ready", "No file match", "Ready"])
+            self.assertEqual(
+                [s["status"] for s in slots], ["Ready", "No file match", "Ready"]
+            )
             report = coverage({"sample": {"slots": slots}}, 10)[0]
             self.assertEqual(report["matched"], 2)
             self.assertEqual(report["matched_seconds"], 110)

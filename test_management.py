@@ -1,0 +1,222 @@
+import hashlib
+import os
+import time
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+
+import app
+import manager as m
+import providers
+
+
+class Management(TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.enterContext(patch.object(m, "DATA", self.root))
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                {
+                    "AUTO_REQUEST": "true",
+                    "AUTO_CLEANUP": "false",
+                    "ADMIN_SHA256": hashlib.sha256(b"test").hexdigest(),
+                },
+            )
+        )
+        self.db = m.connect()
+        self.addCleanup(self.db.close)
+        self.now = int(time.time())
+        self.cfg = dict(
+            m.DEFAULT,
+            series="sonarr",
+            movie="radarr",
+            channels=["a"],
+            hours=1,
+            grace=1,
+            mapping={"series:Example": {"tvdb": 3, "tmdb": 4}},
+        )
+        m.save(self.db, "config", self.cfg)
+        self.slot = dict(
+            start=self.now,
+            end=self.now + 3600,
+            kind="series",
+            title="Example",
+            year=0,
+            season=1,
+            episode=5,
+            status="No file match",
+            path=None,
+        )
+        self.result = {"a": {"slots": [self.slot]}}
+
+    def test_grouping(self):
+        slots = [self.slot, dict(self.slot, episode=7), self.slot]
+        self.assertEqual(len(m.plan(slots, self.cfg)), 2)
+        self.assertEqual(len(m.plan(slots, dict(self.cfg, series="seerr"))), 1)
+        self.assertEqual(m.plan([dict(self.slot, path="existing")], self.cfg), [])
+
+    def test_admin(self):
+        http = app.app.test_client()
+        self.assertEqual(http.get("/manage").status_code, 200)
+        self.assertEqual(http.post("/manage").status_code, 403)
+        data = dict(self.cfg, password="test", channels="b,c", mapping="{}")
+        self.assertEqual(
+            http.post("/manage", data=dict(data, grace=-5)).status_code, 400
+        )
+        self.assertEqual(http.post("/manage", data=data).status_code, 303)
+        self.assertEqual(m.settings(self.db)["channels"], ["b", "c"])
+
+    def test_seerr(self):
+        j = m.plan([self.slot], dict(self.cfg, series="seerr"))[0]
+        with patch.object(
+            providers,
+            "api",
+            side_effect=[{"id": 4, "seasons": [{"seasonNumber": 1}]}, {"id": 12}],
+        ) as api:
+            self.assertEqual(providers.submit(j, self.db), 12)
+            self.assertEqual(
+                api.call_args.args[-1], dict(mediaType="tv", mediaId=4, seasons=[1])
+            )
+
+    def test_direct_commands(self):
+        for p, cmd in [("sonarr", "EpisodeSearch"), ("radarr", "MoviesSearch")]:
+            with (
+                patch.object(
+                    providers, "parent", return_value=dict(id=3, hasFile=False)
+                ),
+                patch.object(providers, "api", return_value={"id": 7}) as api,
+                patch.object(
+                    providers, "episode", return_value=dict(id=9, hasFile=False)
+                ),
+            ):
+                self.assertEqual(providers.submit({"provider": p}, self.db), 7)
+                self.assertEqual(api.call_args.args[-1]["name"], cmd)
+
+    def test_existing_title(self):
+        with (
+            patch.dict(os.environ, {"SONARR_DEDICATED": "true"}),
+            patch.object(providers, "api", return_value=[{"id": 1}]) as api,
+        ):
+            with self.assertRaises(providers.Hold):
+                providers.parent(dict(provider="sonarr", external=3), self.db, True)
+            self.assertEqual(api.call_count, 1)
+
+    def test_shared_file(self):
+        with patch.object(
+            providers,
+            "api",
+            return_value=[
+                dict(episodeNumber=n, seasonNumber=1, episodeFileId=9, monitored=False)
+                for n in [5, 6]
+            ],
+        ):
+            with self.assertRaises(providers.Hold):
+                providers.episode({"id": 1}, self.slot)
+
+    def test_no_replay_on_failure(self):
+        with patch.object(providers, "submit", side_effect=TimeoutError) as send:
+            for i in range(2):
+                m.run(self.db, self.result, self.cfg, self.now)
+            self.assertEqual(send.call_count, 1)
+            self.assertEqual(
+                self.db.execute("SELECT state FROM jobs").fetchone()[0], "Review"
+            )
+
+    def test_no_writes_by_default(self):
+        with (
+            patch.dict(os.environ, {"AUTO_REQUEST": "false"}),
+            patch.object(providers, "submit") as send,
+        ):
+            m.run(self.db, self.result, self.cfg, self.now)
+            send.assert_not_called()
+            self.assertEqual(len(m.load(self.db, "report", {})["proposals"]), 1)
+
+    def test_cleanup_guards(self):
+        with patch.object(providers, "submit", return_value=10):
+            m.run(self.db, self.result, self.cfg, self.now)
+        f = dict(
+            file_id=5,
+            path="/rewind/TVShows/fixture.mkv",
+            size=9,
+            identity="hash",
+            route="/episodefile/5",
+        )
+        with (
+            patch.object(providers, "inspect_file", return_value=f) as inspect,
+            patch.object(providers, "api") as api,
+        ):
+            m.reconcile(self.db, [self.slot], self.cfg, self.now, True)
+            self.assertEqual(self.slot["path"], f["path"])
+
+            def advance(hours, healthy=True):
+                m.reconcile(self.db, [], self.cfg, self.now + hours * 3600, healthy)
+
+            advance(1)
+            advance(3)
+            self.assertEqual(
+                self.db.execute("SELECT reason FROM jobs").fetchone()[0], "Would remove"
+            )
+            os.environ["AUTO_CLEANUP"] = "true"
+            advance(5, False)
+            advance(7)
+            m.update_job(self.db, 1, pinned=1)
+            advance(9)
+            m.update_job(self.db, 1, pinned=0)
+            advance(11)
+            api.assert_not_called()
+            advance(13)
+            api.assert_called_once_with("sonarr", "DELETE", "/episodefile/5")
+            self.assertEqual(
+                self.db.execute("SELECT state FROM jobs").fetchone()[0], "Removed"
+            )
+
+    def test_partial_feed(self):
+        self.assertTrue(m.complete(self.result, self.cfg, self.now))
+        self.slot["start"] += 300
+        self.assertFalse(m.complete(self.result, self.cfg, self.now))
+
+    def test_import_requires_matching_download(self):
+        grab = dict(
+            eventType="grabbed",
+            downloadId="x",
+            date="2026-12-01T00:00:00Z",
+            episodeId=1,
+        )
+        imported = dict(
+            grab, eventType="downloadFolderImported", data={"importedPath": "file"}
+        )
+        providers.verify_import([grab, imported], 1, "file", 1)
+        for bad in [
+            [imported],
+            [grab, dict(imported, downloadId="y")],
+            [grab, dict(imported, episodeId=2)],
+        ]:
+            with self.assertRaises(providers.Hold):
+                providers.verify_import(bad, 1, "file", 1)
+
+    def test_changed_file_protected(self):
+        with patch.object(providers, "submit", return_value=10):
+            m.run(self.db, self.result, self.cfg, self.now)
+        f = dict(
+            file_id=5,
+            path="/rewind/TVShows/fixture.mkv",
+            size=9,
+            identity="first",
+            route="/episodefile/5",
+        )
+        with (
+            patch.object(
+                providers, "inspect_file", side_effect=[f, dict(f, identity="second")]
+            ),
+            patch.object(providers, "api") as api,
+        ):
+            m.reconcile(self.db, [self.slot], self.cfg, self.now, True)
+            m.reconcile(self.db, [], self.cfg, self.now + 10000, True)
+            api.assert_not_called()
+            self.assertEqual(
+                self.db.execute("SELECT state FROM jobs").fetchone()[0], "Review"
+            )

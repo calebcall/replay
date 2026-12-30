@@ -17,11 +17,38 @@ Run `docker compose up -d --build` with Docker Compose 2.24 or later. Without a 
 5. Run `docker compose up -d --build`. Check the monitor and `docker compose logs --tail 50`. Confirm a Ready listing in VLC. On Silo enable TV and Live TV, add BASE_URL/channels.m3u as a playlist source and BASE_URL/guide.xml as an XMLTV guide source, allowing private network addresses on both. Enable the desired channels, match by ID, configure refreshes and grant profile access. Use a separate LAN address or port from Silo, never loopback for Silo imports.
 6. Check the monitor after refresh. Rewind scans the next 48 hours every 30 minutes by default. A failed refresh retains the previous in-memory schedule until restart. Restart after changing environment settings with `docker compose up -d --force-recreate`.
 
-## Requests
+## Requests and storage
 
-Proposed means Silo considers the missing movie or season requestable. Review the displayed TMDB IDs. To allow specific titles, copy only verified entries following config/mapping.example.json into config/mapping.json. Keys match exact XMLTV titles and movie years (use 0 for an absent year). Mappings override search, including for playback. Set AUTO_REQUEST=true only with an explicit CHANNELS list and a working Silo fulfillment integration. A single missing episode can request its whole season. Unmapped titles never submit.
+Open `/manage` from the monitor. The initial deployment has both providers off, request submission off and cleanup in dry run. The missing-media preview groups unfilled, identifiable slots by movie or season, or by episode for Sonarr. It is a planning estimate. Missing file matches can reflect naming differences. No provider is contacted by the preview in file mode.
 
-Rewind rechecks availability, limits attempts to DAILY_LIMIT per UTC day and records each movie or season in /app/data/requests.db before sending. It will not retry an uncertain or rejected attempt automatically. Check Silo's queue and the database before clearing any individual record. An existing active request can block another season. Refreshes with lookup errors suppress submissions. Requests do not guarantee timely delivery.
+### Management access
+
+Use HTTPS on a trusted network. Anyone who can reach the service can read the guide and history and play channels. Saving preferences or pinning requires the management key with each submission. Generate a private key outside the project and copy only the digest to ADMIN_SHA256 in .env.
+
+```sh
+umask 077
+mkdir -p ~/.config/rewind
+openssl rand -hex 32 > ~/.config/rewind/admin-new.txt
+tr -d '\n' < ~/.config/rewind/admin-new.txt | sha256sum
+```
+
+SQLite state lives in /app/data/rewind.db. Keep the state volume across redeployments, use a single replica and back it up. Dashboard settings supersede initial environment defaults after saving. The monitor and guide use the same lookahead as requests. Source coverage can be shorter than the configured window. Set an explicit list of channel IDs. A channel missing from the feed, a gap, a failed refresh or a truncated horizon blocks cleanup.
+
+### Provider setup
+
+Choose TV and movie providers independently. Credentials go in environment variables, never in the dashboard. Set each provider's URL to the server base URL without the API suffix. Only enable AUTO_REQUEST=true after verifying mappings, quality profiles, the guide and the daily limit. Each attempted submission counts once. An interrupted or refused write stays in Review for manual reconciliation. There is no automatic retry of an ambiguous write.
+
+- Silo uses SILO_URL, SILO_KEY and optional PROFILE_ID. The profile must have request permission. The provider rechecks Silo eligibility and sends explicit seasons.
+- Seerr uses SEERR_URL and SEERR_KEY. It sends a movie or one season through the configured approval workflow. Shared-provider records are protected indefinitely. Rewind never removes their media.
+- Sonarr and Radarr require **dedicated instances reserved exclusively for Rewind**. Set SONARR_URL, SONARR_KEY, SONARR_DEDICATED=true and/or the equivalent RADARR variables. Keep your normal instances and any other request clients separate. Configure the corresponding writable root folders /rewind/TVShows and /rewind/Movies in the dedicated instances. Set TEMP_MEDIA_DIR to their shared host parent for Rewind's read-only mount. New titles use isolated paths and explicit searches with monitoring off. Sonarr targets one episode. Radarr targets one movie. Configure the quality profile IDs on the dashboard. The manager refuses an existing title outside its ownership records. Allow for indexing delay when a new series is first added. Check Review records before retrying manually.
+
+Approve an exact title by entering mappings such as `{"series:The Office":{"tmdb":2316,"tvdb":73244},"movie:Heat:1995":{"tmdb":949}}`. Sonarr uses TVDB, other adapters use TMDB. The older config/mapping.json can still guide Silo matches, but dashboard approval is required for automation. Rewind checks for acquired files each refresh. The budget stops new submissions once recorded managed bytes reach the threshold. Pending downloads, season packs, shared-provider media and recycle bins can consume additional space. Use a filesystem quota for a hard limit.
+
+### Retention
+
+A matching grab and import history is required before adopting a file. The recorded provider instance, title ID, random directory, file ID, path, size and local file identity must remain consistent. Only unmonitored, single-episode files or movies in a dedicated instance qualify. A repeat extends retention. Keep forever excludes a recorded file from cleanup. There is no automatic watchlist, watch-progress or external user-request detection. Never share a dedicated instance with other users or point it at permanent libraries.
+
+Dry run displays Would remove. With AUTO_CLEANUP=true, after grace and two complete eligible scans at least an hour apart, Rewind calls the dedicated provider's file deletion endpoint. This can permanently delete the file. Configure and verify the provider's recycle bin first. Rewind does not empty it. The unmonitored title remains available for later searches. Removing the database loses ownership records and cannot be used to reclaim those files. To stop writes, set both AUTO_REQUEST and AUTO_CLEANUP false and recreate the container.
 
 ## First version limits
 

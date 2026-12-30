@@ -4,7 +4,6 @@ import os
 import re
 import unicodedata
 from collections import defaultdict
-from pathlib import Path
 
 VIDEO = {".mkv", ".mp4", ".avi", ".m4v", ".ts", ".mov", ".mpg", ".mpeg", ".webm"}
 YEAR = re.compile(r"(?<!\d)((?:19|20)\d{2})(?!\d)")
@@ -75,13 +74,13 @@ class Library:
                 s.update(path=str(p), status="Ready")
 
 
-def coverage(lineup, now):
+def coverage(lineup, now, hours=48):
     rows = []
     for key, ch in lineup.items():
         slots = [s for s in ch["slots"] if s["end"] > now]
 
         def duration(s):
-            return max(0, min(s["end"], now + 172800) - max(now, s["start"]))
+            return max(0, min(s["end"], now + hours * 3600) - max(now, s["start"]))
 
         ready = [s for s in slots if s["path"]]
         rows.append(

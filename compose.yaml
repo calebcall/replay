@@ -14,6 +14,7 @@ services:
       BASE_URL: ${BASE_URL:-http://127.0.0.1:8787}
     volumes:
       - state:/app/data
+      - ${TEMP_MEDIA_DIR:-./empty}:/rewind:ro
       - ./config:/app/config:ro
       - ${MEDIA_DIR:-./empty}:/media:ro
 volumes:

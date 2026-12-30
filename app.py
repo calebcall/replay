@@ -2,18 +2,23 @@ import logging
 import subprocess
 import threading
 import time
+from contextlib import closing
 from datetime import UTC, datetime
+from pathlib import Path
 from xml.etree import ElementTree as ET
 
 import requests
 from flask import Flask, Response, abort, render_template
 from waitress import serve
 
+import controls
+import manager
 from library import Library, coverage
-from pathlib import Path
-from lineup import CHANNELS, DATA, SOURCE, Silo, env, parse, read_feed
+from lineup import DATA, SOURCE, Silo, env, parse, read_feed
 
 app = Flask(__name__)
+controls.register(app)
+active_hours = 48
 base = env.get("BASE_URL", "http://127.0.0.1:8787").rstrip("/")
 snapshot = {}
 problem = ""
@@ -85,18 +90,26 @@ def demo(now):
 
 
 def refresh():
-    global snapshot, problem, updated
+    global snapshot, problem, updated, active_hours
     DATA.mkdir(exist_ok=True, parents=True)
     while True:
         try:
             now = int(time.time())
             if SOURCE:
-                result = parse(read_feed(SOURCE), now, CHANNELS)
+                with closing(manager.connect()) as db:
+                    cfg = manager.settings(db)
+                result = parse(
+                    read_feed(SOURCE), now, set(cfg["channels"]), cfg["hours"]
+                )
                 if not result:
                     raise ValueError("No valid upcoming slots")
                 slots = [s for ch in result.values() for s in ch["slots"]]
                 files = env.get("MATCH_MODE") == "files"
                 silo = Library(Path("/media"), slots) if files else Silo()
+                if not files:
+                    silo.pins.update(
+                        {k: v["tmdb"] for k, v in cfg["mapping"].items() if "tmdb" in v}
+                    )
                 failures = 0
                 for s in slots:
                     try:
@@ -106,8 +119,9 @@ def refresh():
                             raise
                         s["status"] = f"Silo {e.response.status_code}"
                         failures += 1
-                if not failures and not files:
-                    silo.submit(slots)
+                with closing(manager.connect()) as db:
+                    manager.run(db, result, cfg, now, not failures)
+                active_hours = cfg["hours"]
             else:
                 result = demo(now)
             snapshot, updated, problem = result, int(time.time()), ""
@@ -118,7 +132,17 @@ def refresh():
             if isinstance(exc, KeyError):
                 problem += " " + str(exc)[:50]
             logging.error("Refresh failed: %s", problem)
-        time.sleep(max(60, int(env.get("REFRESH_SECONDS", "1800"))) if SOURCE else 60)
+            try:
+                with closing(manager.connect()) as db:
+                    db.execute("UPDATE jobs SET candidate=0")
+                    report = manager.load(db, "report", {})
+                    manager.save(db, "report", dict(report, healthy=False))
+            except Exception:
+                logging.error("Cannot update scan status")
+        controls.wake.wait(
+            max(60, int(env.get("REFRESH_SECONDS", "1800"))) if SOURCE else 60
+        )
+        controls.wake.clear()
 
 
 @app.get("/")
@@ -130,10 +154,7 @@ def home():
         error=problem,
         demo=not SOURCE,
         base=base,
-        auto=env.get("MATCH_MODE") != "files"
-        and SOURCE
-        and CHANNELS
-        and env.get("AUTO_REQUEST") == "true",
+        auto=SOURCE and env.get("AUTO_REQUEST") == "true",
         updated=updated,
         now=time.time(),
     )
@@ -144,7 +165,7 @@ def report():
     return {
         "updated": updated,
         "error": problem,
-        "channels": coverage(snapshot, updated),
+        "channels": coverage(snapshot, updated, active_hours),
     }, 200 if snapshot else 503
 
 

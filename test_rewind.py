@@ -12,6 +12,7 @@ from werkzeug.serving import make_server
 
 import app
 import lineup
+import manager
 
 
 class TestRewind(unittest.TestCase):
@@ -124,11 +125,22 @@ class TestRewind(unittest.TestCase):
         self.assertNotIn("body", s)
         self.client.pins = {"series:Example": 42}
         self.client.resolve(s)
-        self.client.submit([s])
-        self.assertFalse(self.posts)
-        os.environ["AUTO_REQUEST"] = "true"
-        self.client.submit([s, s])
-        self.client.submit([s])
+        with patch.object(manager, "DATA", lineup.DATA):
+            db = manager.connect()
+            self.addCleanup(db.close)
+            cfg = dict(
+                manager.DEFAULT,
+                series="silo",
+                channels=["a"],
+                mapping={"series:Example": {"tmdb": 42}},
+            )
+            manager.save(db, "config", cfg)
+            result = {"a": {"slots": [s]}}
+            manager.run(db, result, cfg, int(time.time()))
+            self.assertFalse(self.posts)
+            os.environ["AUTO_REQUEST"] = "true"
+            manager.run(db, result, cfg, int(time.time()))
+            manager.run(db, result, cfg, int(time.time()))
         self.assertEqual(
             self.posts,
             [dict(media_type="series", title="Example", tmdb_id=42, seasons=[1])],

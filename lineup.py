@@ -3,8 +3,6 @@ import io
 import json
 import os
 import re
-import sqlite3
-import time
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -70,7 +68,7 @@ def identify(p):
     return "", 0, 0
 
 
-def parse(root, now, channels):
+def parse(root, now, channels, hours=48):
     schedule = {}
     for c in root.findall("channel"):
         key = c.get("id", "")
@@ -86,7 +84,7 @@ def parse(root, now, channels):
             start, end = stamp(p.get("start", "")), stamp(p.get("stop", ""))
         except (ValueError, IndexError):
             continue
-        if end <= max(now, start) or start > now + 48 * 3600:
+        if end <= max(now, start) or start > now + hours * 3600:
             continue
         kind, season, episode = identify(p)
         year = p.findtext("date", "")[:4]
@@ -224,48 +222,3 @@ class Silo:
                     s["body"]["seasons"] = [s["season"]]
         else:
             s["status"] = "Check Silo"
-
-    def submit(self, slots):
-        if env.get("AUTO_REQUEST") != "true" or not CHANNELS:
-            return
-        with sqlite3.connect(DATA / "requests.db") as db:
-            db.execute(
-                "CREATE TABLE IF NOT EXISTS sent (key TEXT PRIMARY KEY, day TEXT, state TEXT)"
-            )
-            for s in sorted(slots, key=lambda s: s["start"]):
-                if not s.get("body") or s["end"] <= time.time():
-                    continue
-                key = f"{s['kind']}:{s['tmdb']}:{s['season']}"
-                row = db.execute(
-                    "SELECT state FROM sent WHERE key=?", (key,)
-                ).fetchone()
-                if row:
-                    s["status"] = row[0]
-                    continue
-                count = db.execute(
-                    "SELECT count(*) FROM sent WHERE day=date('now')"
-                ).fetchone()[0]
-                if count >= int(env.get("DAILY_LIMIT", "3")):
-                    break
-                self.cache.clear()
-                check = dict(s, body=None)
-                self.resolve(check)
-                if check["body"] != s["body"]:
-                    continue
-                db.execute(
-                    "INSERT INTO sent VALUES (?,date('now'),'Review submission')",
-                    (key,),
-                )
-                db.commit()
-                r = self.session.post(
-                    self.url + "/requests",
-                    json=s["body"],
-                    timeout=15,
-                    allow_redirects=False,
-                )
-                if r.status_code != 201:
-                    s["status"] = "Review submission"
-                    break
-                db.execute("UPDATE sent SET state='Requested' WHERE key=?", (key,))
-                db.commit()
-                s["status"] = "Requested"
