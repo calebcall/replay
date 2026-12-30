@@ -22,14 +22,14 @@ LIMITS = {
     "movie_quality": (1, 10000),
 }
 DEFAULT = dict(
-    series="off",
-    movie="off",
+    series="sonarr" if providers.is_shared("sonarr") else "off",
+    movie="radarr" if providers.is_shared("radarr") else "off",
     hours=48,
     grace=48,
     daily=int(env.get("DAILY_LIMIT", "3")),
     budget=500,
-    series_quality=1,
-    movie_quality=1,
+    series_quality=int(env.get("SONARR_PROFILE", "1")),
+    movie_quality=int(env.get("RADARR_PROFILE", "1")),
     channels=sorted(CHANNELS),
     mapping={},
 )
@@ -209,6 +209,8 @@ def reconcile(db, slots, cfg, now, healthy):
             reason = ""
             if job["pinned"]:
                 reason = "Keep forever"
+            elif providers.is_shared(job["provider"]):
+                reason = "Shared instance · deletion blocked"
             elif relevant:
                 reason = "Scheduled"
             elif not healthy:
@@ -294,7 +296,13 @@ def run(db, result, cfg, now, valid=True):
     save(
         db,
         "report",
-        dict(healthy=healthy, updated=now, proposals=proposals, channels=list(result)),
+        dict(
+            healthy=healthy,
+            updated=now,
+            proposals=proposals,
+            channels=list(result),
+            providers=providers.provider_status(cfg),
+        ),
     )
     if not valid or not cfg["channels"] or env.get("AUTO_REQUEST") != "true":
         return

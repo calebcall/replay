@@ -1,4 +1,4 @@
-"""Provider adapters. Direct Arr instances are reserved for Rewind."""
+"""Provider adapters. Existing Arr titles are never adopted."""
 
 import os
 import uuid
@@ -23,6 +23,12 @@ def require(condition, reason):
 
 
 def api(provider, method, route, body=None, **params):
+    if method.upper() == "DELETE":
+        require(
+            not is_shared(provider)
+            and env.get(provider.upper() + "_DEDICATED") == "true",
+            "Deletion requires a dedicated instance",
+        )
     prefix = provider.upper()
     url = env.get(prefix + "_URL", "").rstrip("/")
     key = env.get(prefix + "_KEY")
@@ -80,17 +86,74 @@ def shared(job):
     return api("seerr", "POST", "/request", payload)["id"]
 
 
+def is_shared(provider):
+    return env.get(provider.upper() + "_SHARED") == "true"
+
+
+def roots(provider):
+    tv = provider == "sonarr"
+    name = "TVShows" if tv else "Movies"
+    dedicated = env.get(provider.upper() + "_DEDICATED") == "true"
+    require(is_shared(provider) != dedicated, "Select exactly one instance mode")
+    if dedicated:
+        path = Path("/rewind") / name
+        return path, path
+    root = Path(env.get(provider.upper() + "_ROOT", ""))
+    require(
+        root.is_absolute() and root != Path("/") and ".." not in root.parts,
+        "Missing or invalid provider root",
+    )
+    return root, Path("/media") / name
+
+
+def check_provider(provider, quality):
+    remote, local = roots(provider)
+    status = api(provider, "GET", "/system/status")
+    require(status["appName"].lower() == provider, "Unexpected provider")
+    folders = api(provider, "GET", "/rootfolder")
+    require(
+        any(Path(f["path"]) == remote and f.get("accessible", True) for f in folders),
+        "Check provider root",
+    )
+    require(local.is_dir() and not local.is_symlink(), "Check local mount")
+    profiles = api(provider, "GET", "/qualityprofile")
+    profile = next((p for p in profiles if p["id"] == quality), None)
+    require(profile, "Unknown quality profile")
+    return f"Connected · {status['version']} · {profile['name']}"
+
+
+def provider_status(cfg):
+    results = {}
+    for kind, provider in (("series", "sonarr"), ("movie", "radarr")):
+        if not is_shared(provider):
+            continue
+        try:
+            results[provider] = check_provider(provider, cfg[kind + "_quality"])
+        except Hold as exc:
+            results[provider] = str(exc)
+        except Exception:
+            results[provider] = "Could not verify connection"
+    return results
+
+
+def rewind_tag(provider, create=False):
+    tags = api(provider, "GET", "/tag")
+    match = next((t for t in tags if t["label"] == "rewind"), None)
+    if not match and create:
+        match = api(provider, "POST", "/tag", {"label": "rewind"})
+    require(match and match["label"] == "rewind", "Rewind tag missing")
+    return match["id"]
+
+
 def parent(job, db, create=False):
     provider = job["provider"]
     tv = provider == "sonarr"
     route = "/series" if tv else "/movie"
     field = "tvdbId" if tv else "tmdbId"
     tid = job["external"]
-    root = "/rewind/" + ("TVShows" if tv else "Movies")
-    require(
-        env.get(provider.upper() + "_DEDICATED") == "true",
-        "Dedicated instance required",
-    )
+    remote, local = roots(provider)
+    root = str(remote)
+    shared_instance = is_shared(provider)
     url = env.get(provider.upper() + "_URL", "").rstrip("/")
     row = db.execute(
         "SELECT * FROM parents WHERE provider=? AND external=?", (provider, tid)
@@ -112,9 +175,12 @@ def parent(job, db, create=False):
         results = api(provider, "GET", route + "/lookup", term=f"{lookup}:{tid}")
         matches = [m for m in results if m.get(field) == tid and not m.get("id")]
         require(len(matches) == 1, "Unknown or existing title")
+        if shared_instance:
+            check_provider(provider, job["quality"])
         path = root + "/rewind-" + uuid.uuid4().hex
         require(
-            Path(root).is_dir() and not Path(path).exists(), "Check temporary mount"
+            local.is_dir() and not os.path.lexists(local / Path(path).name),
+            "Check temporary mount",
         )
         payload = dict(
             matches[0],
@@ -126,6 +192,8 @@ def parent(job, db, create=False):
             if tv
             else {"searchForMovie": False},
         )
+        if shared_instance:
+            payload["tags"] = [rewind_tag(provider, True)]
         if tv:
             payload["seasonFolder"] = True
             for season in payload.get("seasons", []):
@@ -139,6 +207,15 @@ def parent(job, db, create=False):
             (provider, tid, url, obj["id"], path),
         )
         db.commit()
+    require(Path(obj["path"]).parent == remote, "Root changed")
+    if shared_instance:
+        require(
+            obj.get("tags") == [rewind_tag(provider)], "Tag changed, title protected"
+        )
+        require(
+            not any(s.get("monitored") for s in obj.get("seasons", [])),
+            "Season monitored",
+        )
     require(obj[field] == tid and not obj["monitored"], "Protected or monitored title")
     return obj
 
@@ -195,12 +272,18 @@ def inspect_file(job, db):
     if not fid:
         return None
     file = api(p, "GET", route + str(fid))
-    path = Path(file["path"])
+    original = Path(file["path"])
+    remote, local = roots(p)
+    require(
+        original.is_relative_to(obj["path"]) and ".." not in original.parts,
+        "Outside provider title",
+    )
+    path = local / original.relative_to(remote)
     require(
         file["id"] == fid
         and path.is_absolute()
         and path.resolve() == path
-        and path.is_relative_to(obj["path"])
+        and path.is_relative_to(local)
         and path.is_file(),
         "File outside managed directory",
     )
@@ -217,7 +300,7 @@ def inspect_file(job, db):
             else api(p, "GET", "/history/movie", movieId=obj["id"])
         )
         verify_import(
-            history, job["created"], str(path), ep["id"] if p == "sonarr" else None
+            history, job["created"], str(original), ep["id"] if p == "sonarr" else None
         )
     stat = path.stat()
     require(stat.st_size == file["size"] and stat.st_size > 0, "File changing")

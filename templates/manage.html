@@ -19,6 +19,9 @@ strong{display:block;font-size:24px;font-weight:550}.line{border-bottom:1px soli
 <div class="stat"><small>Last guide check</small><strong>{{'Complete' if report.healthy else 'On hold'}}</strong><time data-t="{{report.updated}}"></time></div>
 </div>
 {% if not report.healthy %}<p><em>Cleanup paused.</em> Every selected channel needs continuous guide coverage for the full lookahead.</p>{% endif %}
+{% if report.providers %}<section><h2>Shared providers</h2>
+{% for provider,status in report.providers.items() %}<div class="line"><b>{{provider|capitalize}}</b><span>{{status}}</span></div>{% endfor %}
+<p>Existing titles stay protected. Rewind can only search its own tagged additions. File deletion is blocked on shared instances.</p></section>{% endif %}
 <details><summary>Configure providers &amp; limits</summary>
 <p>Provider credentials stay in deployment settings. Saving changes refreshes the lineup. The deployment switches control whether requests and deletions can run.</p>
 <p>{% for p,v in connected.items() %}{{p|capitalize}} · {{'configured' if v else 'no credentials'}} &nbsp; {% endfor %}</p>
