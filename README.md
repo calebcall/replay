@@ -58,3 +58,9 @@ Dry run displays Would remove. With AUTO_CLEANUP=true, after grace and two compl
 - Run tests with Python 3.13+, `python -m pip install -r requirements.txt` and `python -m unittest`. The tests use a local simulated Silo API. Live server interoperability still needs validation.
 
 For a playback smoke test run `docker compose exec -T rewind python smoke.py`. It generates a temporary clip, streams three short slots and checks audio and video timestamps.
+
+## Container releases
+
+[Forgejo Actions](https://git.spammyhagar.com/caleb/rewind/actions) builds every push to main and accepts manual runs on main. The trusted host runner needs Git, Docker and the Forgejo Actions secret `REGISTRY_TOKEN` for caleb with `write:package`. The workflow fetches the public repository at the triggering revision. It runs the unit and playback tests in the built image before publishing.
+
+Pull `git.spammyhagar.com/caleb/rewind:stable` for the latest successful main build or replace `stable` with the full Git commit SHA to pin a release. Publishing does not automatically deploy to Komodo.
