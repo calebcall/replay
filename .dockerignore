@@ -1,0 +1,4 @@
+*
+!*.py
+!templates/
+!requirements.txt

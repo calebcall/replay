@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="45">
+<title>Rewind · Channel monitor</title>
+<style>
+*{box-sizing:border-box}body{background:#101416;color:#f4f5ee;font:15px system-ui;margin:0 auto;max-width:1080px;padding:4vw}header,.row,.links{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding-bottom:24px;border-bottom:1px solid #344040}b{font-size:23px;letter-spacing:-1px}i,a,.ready{color:#88f4c2}i{font-style:normal}small,time,code{font:13px monospace;color:#adbbbf}h1{font-weight:500;letter-spacing:-1.5px;font-size:36px;margin:36px 0 12px}
+.links{margin:24px 0 40px}.links a{flex:1;background:#1b2427;border:1px solid #334044;padding:18px;border-radius:10px;text-decoration:none;overflow-wrap:anywhere}code{display:block;margin-top:8px}section{margin:24px 0 34px}h2{font-size:20px;font-weight:600}.slot{display:grid;grid-template-columns:21% 1fr auto;gap:12px;align-items:center;padding:15px 12px;border-bottom:1px solid #2d3839}.current{background:#1c302c;border-left:3px solid #88f4c2}em{color:#f4c887;font-style:normal}a{font-size:14px}p{color:#b9c6c8;line-height:1.55}summary{cursor:pointer;color:#adbbbf;padding:12px} @media(max-width:650px){.links{display:block}.links a{display:block;margin:10px 0}.slot{font-size:13px;grid-template-columns:24% 1fr auto;padding:13px 6px}time,small{font-size:11px}}
+</style>
+<header><b><i>◀◀</i> Rewind</b><small>{{'DEMO SIGNAL' if demo else ("MEDIA FILES" if files else "SILO")}} &nbsp; / &nbsp; REQUESTS {{'ON · PINNED ONLY' if auto else 'OFF'}}</small></header>
+<h1>Channel monitor</h1>
+{% if files %}<p>Read-only file matching · <a href="./coverage.json">Coverage report</a>. A match reserves the full slot, including any off-air time after playback.</p>{% endif %}
+{% if demo %}<p>Simulated lineup with one-minute slots. Signal Lab plays a moving test pattern. Relay Two alternates between video and an off-air card. No Silo connection.</p>{% endif %}
+{% if error %}<em>Refresh failed · {{error}}. Check the guide and Silo settings. Any listings below are from the last successful refresh.</em>{% elif not lineup %}<p>Preparing the lineup…</p>{% endif %}
+<div class="links">{% for label,url in [('M3U playlist','channels.m3u'),('XMLTV guide','guide.xml')] %}<a href="./{{url}}">{{label}} ↗<code>{{base}}/{{url}}</code></a>{% endfor %}</div>
+{% if updated %}<small>{{lineup|length}} CHANNELS &nbsp; / &nbsp; UPDATED <time data-ts="{{updated}}"></time></small>{% endif %}
+{% for key,ch in lineup.items() %}<section><div class="row"><h2>{{ch.name}} &nbsp;<small>{{key}}</small></h2><a href="./live/{{key}}.ts">Stream URL ↗</a></div>
+{% for s in ch.slots if s.end>now %}
+{% if loop.index==5 %}<details><summary>Full schedule</summary>{% endif %}
+<div class="slot {{'current' if s.start<=now}}"><time data-ts="{{s.start}}"></time><div>{{s.title}} {% if s.season %}<small>S{{s.season}} E{{s.episode}}</small>{% endif %}{% if s.tmdb %}<small> · TMDB {{s.tmdb}}</small>{% endif %}</div><em class="{{'ready' if s.path}}">{{s.status}}</em></div>
+{% if loop.last and loop.index>=5 %}</details>{% endif %}
+{% endfor %}</section>{% endfor %}
+<p>Open the playlist in VLC or add both URLs to Silo Live TV. Times use your browser’s time zone. Proposed listings play the off-air card.</p>
+<script>document.querySelectorAll('time').forEach(t=>t.textContent=new Date(t.dataset.ts*1000).toLocaleString([], {weekday:'short',hour:'numeric',minute:'2-digit'}))</script></html>
