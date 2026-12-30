@@ -8,8 +8,8 @@ p,small,label,time{color:#b5c4c6}small{font-size:13px}section,details{border-top
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:16px}
 .stat{padding:18px;background:#1a2427;border:1px solid #304044;border-radius:12px}
 strong{display:block;font-size:24px;font-weight:550}.line{border-bottom:1px solid #273436;padding:13px 0}em{color:#f4c887;font-style:normal}input,select,textarea,button{font:inherit;color:inherit;background:#172125;border:1px solid #405355;border-radius:7px;padding:10px;width:100%;margin:5px 0 14px}textarea{font:14px monospace}button{width:auto;color:#101416;background:#88f4c2;padding:10px 20px;font-weight:600}button,summary{cursor:pointer}button:disabled{opacity:.45}code{overflow-wrap:anywhere}label{display:block}.row{max-width:530px}form{margin-top:12px}a{text-decoration:none}header{border-bottom:1px solid #334244;padding-bottom:22px}.line div{overflow-wrap:anywhere;max-width:100%}
-</style>
-<header><a href="./">◀◀ &nbsp; Rewind &nbsp; / &nbsp; Channels</a><small>REQUESTS {{'ENABLED' if auto else 'OFF'}} &nbsp; · &nbsp; CLEANUP {{'ENABLED' if cleanup else 'DRY RUN'}}</small></header>
+.line details{margin:0;padding:0;border:0}.line summary{font-size:14px}.line details[open]{width:100%}.line details form{max-width:470px}</style>
+<header><a href="./">◀◀ &nbsp; Rewind &nbsp; / &nbsp; Channels</a><small>AUTO REQUESTS {{'ENABLED' if auto else 'OFF'}} &nbsp; · &nbsp; CLEANUP {{'ENABLED' if cleanup else 'DRY RUN'}}</small></header>
 <h1>Requests &amp; storage</h1>
 {% if saved %}<p><b>Saved.</b> Refreshing the guide. Reload to see the latest results.</p>{% endif %}
 <div class="grid">
@@ -34,10 +34,17 @@ strong{display:block;font-size:24px;font-weight:550}.line{border-bottom:1px soli
 <small>Example &nbsp; <code>{"series:The Office":{"tmdb":2316,"tvdb":73244},"movie:Heat:1995":{"tmdb":949}}</code></small>
 {% if admin %}<label class="row">Management key<input name="password" type="password" required autocomplete="current-password"></label><button>Save &amp; refresh</button>{% else %}<p>Read-only. Set ADMIN_SHA256 to enable editing.</p>{% endif %}
 </form></details>
-<section><h2>Acquisition history</h2>
+<section id="history"><h2>Acquisition history</h2>
+{% if admin and jobs %}<form class="row" method="post"><input type="password" name="password" required placeholder="Management key"><button name="refresh">Refresh guide and imports</button></form>{% endif %}
 {% for j in jobs %}<div class="line"><div>{{j.title}} {{'S'~j.season if j.season}} {{'E'~j.episode if j.episode}} · {{j.provider}}<br><small>{{j.state}} · {{j.reason}} · Last scheduled end <time data-t="{{j.last_end}}"></time></small></div>
 {% if admin and j.state in ['Managed','Pending'] %}<form method="post"><input type="password" name="password" required placeholder="Management key"><button name="pin" value="{{j.id}}">{{'Release pin' if j.pinned else 'Keep forever'}}</button></form>{% endif %}</div>
 {% else %}<p>No acquisitions recorded. Existing library files are protected.</p>{% endfor %}</section>
 <section><h2>Missing media preview</h2><p>Repeated airings are grouped. These are file matches to investigate before approving titles. Active requests and provider eligibility are checked separately.</p>
-{% for j in report.proposals %}<div class="line"><div>{{j.title}} {% if j.season %}<b>S{{j.season}}{{' E'~j.episode if j.episode}}</b>{% else %}{{j.year}}{% endif %}<br><small>Next slot · <time data-t="{{j.start}}"></time></small></div><em>{{'Provider off' if j.provider=='off' else j.provider|capitalize~' · '~(j.external or 'Needs '~j.identifier|upper~' ID')}}</em></div>{% else %}<p>No missing groups from the latest scan.</p>{% endfor %}</section>
+{% for j in report.proposals %}<div class="line"><div>{{j.title}} {% if j.season %}<b>S{{j.season}}{{' E'~j.episode if j.episode}}</b>{% else %}{{j.year}}{% endif %}<br><small>Next slot · <time data-t="{{j.start}}"></time></small></div><em>{{'Provider off' if j.provider=='off' else j.provider|capitalize~' · '~(j.external or 'Needs '~j.identifier|upper~' ID')}}</em>
+{% if admin and j.provider=="sonarr" and j.episode %}<details><summary>Request once</summary><form method="post">
+<p>Search only for {{j.title}} S{{j.season}} E{{j.episode}}. This may add an unmonitored series to Sonarr. Automatic requests stay unchanged.</p>
+<label>TVDB series ID<input type="number" min="1" required name="tvdb" value="{{j.external or ''}}"></label>
+<label>Management key<input type="password" name="password" required></label>
+<button name="once" value="{{j.key}}">Request episode</button></form></details>{% endif %}
+</div>{% else %}<p>No missing groups from the latest scan.</p>{% endfor %}</section>
 <script>document.querySelectorAll('time').forEach(t=>t.textContent=t.dataset.t?new Date(t.dataset.t*1000).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'Awaiting scan')</script></html>

@@ -43,7 +43,7 @@ def api(provider, method, route, body=None, **params):
         timeout=20,
         allow_redirects=False,
     )
-    require(200 <= r.status_code < 300, f"Provider HTTP {r.status_code}")
+    require(200 <= r.status_code < 300, f"Provider {method} {route} HTTP {r.status_code}")
     return r.json() if r.content else {}
 
 
@@ -252,6 +252,8 @@ def submit(job, db):
     if p == "sonarr":
         ep = episode(obj, job, wait=True)
         require(not ep["hasFile"], "Already on disk")
+        queued = api("sonarr", "GET", "/queue/details", seriesId=obj["id"])
+        require(not queued, "Series already has an active download")
         cmd = dict(name="EpisodeSearch", episodeIds=[ep["id"]])
     else:
         require(not obj["hasFile"], "Already on disk")
@@ -270,6 +272,15 @@ def inspect_file(job, db):
         fid = obj.get("movieFileId") or (obj.get("movieFile") or {}).get("id")
         route = "/moviefile/"
     if not fid:
+        if p == "sonarr" and job.get("remote"):
+            queued = api(p, "GET", "/queue/details", seriesId=obj["id"])
+            for item in queued:
+                if item.get("episodeId") == ep["id"]:
+                    raise Hold("Sonarr queue · " + str(item.get("status", "pending")))
+            status = api(p, "GET", "/command/" + str(int(job["remote"])))
+            raise Hold(
+                "Episode search " + str(status["status"]) + " · waiting for file"
+            )
         return None
     file = api(p, "GET", route + str(fid))
     original = Path(file["path"])

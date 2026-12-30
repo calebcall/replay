@@ -88,7 +88,13 @@ class Management(TestCase):
                 patch.object(
                     providers, "parent", return_value=dict(id=3, hasFile=False)
                 ),
-                patch.object(providers, "api", return_value={"id": 7}) as api,
+                patch.object(
+                    providers,
+                    "api",
+                    side_effect=lambda *a, **k: (
+                        [] if a[2] == "/queue/details" else {"id": 7}
+                    ),
+                ) as api,
                 patch.object(
                     providers, "episode", return_value=dict(id=9, hasFile=False)
                 ),
@@ -220,3 +226,30 @@ class Management(TestCase):
             self.assertEqual(
                 self.db.execute("SELECT state FROM jobs").fetchone()[0], "Review"
             )
+
+    def test_one_time_sonarr(self):
+        http = app.app.test_client()
+        result = {"a": {"slots": [self.slot, dict(self.slot, episode=6)]}}
+        cfg = dict(self.cfg, mapping={})
+        m.save(self.db, "config", cfg)
+        with (
+            patch.dict(os.environ, {"AUTO_REQUEST": "false"}),
+            patch.object(providers, "submit", return_value=37) as submit,
+            patch.object(
+                providers, "api", return_value=[{"tvdbId": 3, "title": "Example"}]
+            ),
+        ):
+            m.run(self.db, result, cfg, self.now)
+            key = m.plan([self.slot], cfg)[0]["key"]
+            data = dict(once=key, tvdb=3, password="test")
+            self.assertEqual(
+                http.post("/manage", data=dict(data, password="")).status_code, 403
+            )
+            self.assertEqual(
+                http.post("/manage", data=dict(data, tvdb=4)).status_code, 409
+            )
+            self.assertEqual(http.post("/manage", data=data).status_code, 303)
+            self.assertEqual(http.post("/manage", data=data).status_code, 409)
+            self.assertEqual(m.settings(self.db), cfg)
+            submit.assert_called_once()
+            self.assertEqual(submit.call_args.args[0]["episode"], 5)

@@ -8,6 +8,8 @@ from contextlib import closing
 from flask import abort, redirect, render_template, request
 
 import manager
+import providers
+import requests
 
 wake = threading.Event()
 
@@ -26,6 +28,20 @@ def register(app):
                     ).hexdigest(),
                 ):
                     abort(403, "A valid Rewind management key is required.")
+                if "once" in request.form:
+                    try:
+                        manager.request_once(
+                            db, request.form["once"], int(request.form["tvdb"])
+                        )
+                    except providers.Hold as exc:
+                        abort(409, str(exc))
+                    except (ValueError, requests.RequestException):
+                        abort(400, "Check the TVDB ID and Sonarr connection")
+                    wake.set()
+                    return redirect("./manage#history", 303)
+                if "refresh" in request.form:
+                    wake.set()
+                    return redirect("./manage#history", 303)
                 if "pin" in request.form:
                     db.execute(
                         "UPDATE jobs SET pinned=1-pinned,candidate=0 WHERE id=? AND state IN ('Managed','Pending')",

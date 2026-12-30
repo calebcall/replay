@@ -306,6 +306,49 @@ def run(db, result, cfg, now, valid=True):
     )
     if not valid or not cfg["channels"] or env.get("AUTO_REQUEST") != "true":
         return
+    submit_proposals(db, cfg, now, proposals)
+
+
+def request_once(db, key, tid):
+    """Authenticate in the handler and use only a current server-side proposal."""
+    now = int(time.time())
+    cfg = settings(db)
+    report = load(db, "report", {})
+    providers.require(
+        cfg["series"] == "sonarr"
+        and cfg["channels"]
+        and report.get("healthy")
+        and now - report["updated"] < 86400,
+        "Refresh the guide before requesting",
+    )
+    j = next((x for x in report["proposals"] if x["key"] == key), None)
+    providers.require(
+        j
+        and j["provider"] == "sonarr"
+        and j["kind"] == "series"
+        and j["episode"] > 0
+        and j["last_end"] > now,
+        "No matching upcoming episode",
+    )
+    providers.require(
+        0 < tid < 2**31 and (not j["external"] or j["external"] == tid), "Check TVDB ID"
+    )
+    hits = providers.api("sonarr", "GET", "/series/lookup", term=f"tvdb:{tid}")
+    providers.require(
+        len(hits) == 1
+        and hits[0]["tvdbId"] == tid
+        and hits[0]["title"].casefold() == j["title"].casefold(),
+        "Sonarr title does not match the guide",
+    )
+    j.update(external=tid, quality=cfg["series_quality"])
+    db.execute("BEGIN IMMEDIATE")
+    submit_proposals(db, cfg, now, [j])
+    if db.in_transaction:
+        db.rollback()
+        raise providers.Hold("Already requested, settings changed or limit reached")
+
+
+def submit_proposals(db, cfg, now, proposals):
     for j in proposals:
         if (DATA / "requests.db").exists() and j["provider"] == "silo":
             legacy = sqlite3.connect(DATA / "requests.db")
