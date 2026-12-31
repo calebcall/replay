@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Replay · Authentication</title>
+<style>{% include 'guide.css' %}</style></head>
+<body><main class="admin"><h1>Sign-in settings weren’t saved</h1>
+{% if expired %}
+<p>Your session expired before Replay could verify the change. Your previous sign-in method is still active.</p>
+{% else %}
+<p role="alert">{{reason}}</p>
+<p>Your previous sign-in method is still active.</p>
+{% endif %}
+<a href="./settings#authentication">Return to authentication settings</a>
+</main></body></html>

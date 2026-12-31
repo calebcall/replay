@@ -128,6 +128,88 @@ class ConfigTests(TestCase):
         with closing(manager.connect()) as db:
             self.assertFalse(manager.settings(db)["channels"])
 
+    def test_switch_with_form_open_during_restart(self):
+        self.enterContext(patch.dict(app.app.config, SECRET_KEY=None))
+        integrations.restore()
+        access.restore_sessions(app.app)
+        client = signed_in()
+        client.get("/settings")
+        form = dict(
+            csrf=token(client),
+            mode="proxy",
+            TRUSTED_PROXIES="127.0.0.1",
+            PROXY_USER_HEADER="Remote-User",
+        )
+        app.app.secret_key = None
+        integrations.restore()
+        access.restore_sessions(app.app)
+        headers = {"Remote-User": "admin"}
+        self.assertEqual(
+            client.post("/authentication", data=form, headers=headers).status_code, 303
+        )
+        integrations.restore()
+        self.assertEqual(access.mode(), "proxy")
+        self.assertEqual(
+            app.app.test_client().get("/settings", headers=headers).status_code, 200
+        )
+        with closing(manager.connect()) as db:
+            self.assertEqual(
+                db.execute("SELECT count(*) FROM local_sessions").fetchone()[0], 0
+            )
+
+    def test_expired_auth_form_explains_unsaved_change(self):
+        integrations.restore()
+        client = signed_in()
+        with closing(manager.connect()) as db, db:
+            db.execute("UPDATE local_sessions SET expires=0")
+        result = client.post(
+            "/authentication", data=dict(csrf=token(client), mode="proxy")
+        )
+        self.assertEqual(result.status_code, 403)
+        self.assertIn(b"Your session expired", result.data)
+        self.assertIn(b"previous sign-in method is still active", result.data)
+        self.assertEqual(access.mode(), "local")
+
+    def test_proxy_verification_feedback(self):
+        integrations.restore()
+        client = signed_in()
+        headers = {"Accept": "application/json", "X-Authentik-Username": "alex"}
+        self.assertIn(
+            b"Authentik via trusted proxy",
+            client.get("/settings", headers=headers).data,
+        )
+        form = dict(
+            csrf=token(client),
+            mode="proxy",
+            TRUSTED_PROXIES="127.0.0.1",
+            PROXY_USER_HEADER="X-Forwarded-User",
+        )
+        result = client.post("/authentication", data=form, headers=headers)
+        self.assertEqual(result.status_code, 403)
+        self.assertIn("X-Forwarded-User", result.json["message"])
+        self.assertEqual(access.mode(), "local")
+        form.update(PROXY_USER_HEADER="X-Authentik-Username", PROXY_GROUPS="admins")
+        self.assertEqual(
+            client.post("/authentication", data=form, headers=headers).status_code, 400
+        )
+        form = dict(csrf=token(client), mode="authentik", TRUSTED_PROXIES="127.0.0.1")
+        self.assertEqual(
+            client.post(
+                "/authentication", data=form, headers={"Accept": "application/json"}
+            ).status_code,
+            403,
+        )
+        self.assertTrue(
+            client.post("/authentication", data=form, headers=headers).json["saved"]
+        )
+        self.assertEqual(access.mode(), "proxy")
+        integrations.restore()
+        self.assertEqual(connections.get("PROXY_USER_HEADER"), "X-Authentik-Username")
+        self.assertEqual(client.get("/settings").status_code, 403)
+        self.assertIn(
+            b'value="authentik" selected', client.get("/settings", headers=headers).data
+        )
+
     def test_verified_switch(self):
         integrations.restore()
         client = signed_in()

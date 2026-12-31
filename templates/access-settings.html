@@ -4,38 +4,75 @@
 <form method="post" action="./authentication">
 <input type="hidden" name="csrf" value="{{session.csrf}}">
 <label>Sign-in method<select name="mode" id="auth-mode">
-<option value="local">Local account</option><option value="proxy" {{'selected' if not local_auth}}>Trusted proxy</option>
+<option value="local">Local account</option>
+<option value="authentik" {{'selected' if authentik_mode}}>Authentik via trusted proxy</option>
+<option value="proxy" {{'selected' if not local_auth and not authentik_mode}}>Custom trusted proxy</option>
 </select></label>
 <div id="proxy-settings">
-<p>Only trust proxies that authenticate administrators and replace incoming identity headers. All admitted users have full access unless restricted below.</p>
-<label>Trusted proxy IPs, networks or DNS names<input name="TRUSTED_PROXIES" value="{{proxy.TRUSTED_PROXIES}}" placeholder="gateway" required></label>
-<label>Username header<input name="PROXY_USER_HEADER" value="{{proxy.PROXY_USER_HEADER or 'X-Forwarded-User'}}" required></label>
+<label>Trusted proxy address · required<input name="TRUSTED_PROXIES" value="{{proxy.TRUSTED_PROXIES}}" placeholder="Proxy hostname or IP address" required></label>
+<small>Enter the proxy that connects directly to Replay. It must authenticate users and replace incoming identity headers.</small>
+<div id="custom-headers">
+<label>Username header · required<input name="PROXY_USER_HEADER" value="{{proxy.PROXY_USER_HEADER}}" placeholder="e.g. X-Forwarded-User" required></label>
+</div>
+<p>Everyone your proxy admits gets administrator access unless you restrict it below.</p>
+<details {{'open' if proxy_restricted}}><summary>Advanced access restrictions</summary>
 <label>Allowed usernames · optional<input name="PROXY_USERS" value="{{proxy.PROXY_USERS}}"></label>
 <label>Allowed groups · optional<input name="PROXY_GROUPS" value="{{proxy.PROXY_GROUPS}}"></label>
 <small>Separate entries with commas. If both lists are set, the user must match both.</small>
-<div class="fields">
-<label>Group header<input name="PROXY_GROUP_HEADER" value="{{proxy.PROXY_GROUP_HEADER or 'X-Forwarded-Groups'}}" required></label>
-<label>Group separator<input name="PROXY_GROUP_SEPARATOR" value="{{proxy.PROXY_GROUP_SEPARATOR or ','}}" required></label>
-</div></div>
+<div class="fields" id="group-fields">
+<label>Group header · required for groups<input name="PROXY_GROUP_HEADER" value="{{proxy.PROXY_GROUP_HEADER or 'X-Forwarded-Groups'}}"></label>
+<label>Group separator · required for groups<input name="PROXY_GROUP_SEPARATOR" value="{{proxy.PROXY_GROUP_SEPARATOR or ','}}"></label>
+</div></details></div>
 <div id="local-settings">
 {% if local_auth %}<a href="./account">Change password</a>{% else %}
 <p>{{'Verify your existing local account to switch sign-in methods.' if account_exists else 'Create a local administrator to switch sign-in methods.'}}</p>
 <label>Local username<input name="username" autocomplete="username" maxlength="64" required></label>
 <label>Password<input name="password" type="password" autocomplete="{{'current-password' if account_exists else 'new-password'}}" minlength="12" maxlength="256" required></label>
 {% endif %}</div>
+<p class="warn" id="auth-error" role="alert" hidden></p>
 <p><button id="save-auth">Verify and save sign-in</button></p>
 </form></section>
 <script>
 const authMode=document.getElementById("auth-mode");
+const authForm=authMode.form;
 function updateMode(){
- const local=authMode.value==="local";
- for(const [id,hidden] of [["proxy-settings",local],["local-settings",!local]]){
+ const local=authMode.value==="local", custom=authMode.value==="proxy";
+ const groups=custom && !!authForm.elements.PROXY_GROUPS.value.trim();
+ for(const [id,hidden] of [["proxy-settings",local],["local-settings",!local],["custom-headers",!custom],["group-fields",!groups]]){
   const section=document.getElementById(id);
   section.hidden=hidden;
-  section.querySelectorAll('input').forEach(input=>input.required=!hidden&&!["PROXY_USERS","PROXY_GROUPS"].includes(input.name));
+  section.querySelectorAll("input").forEach(input=>{
+   input.disabled=hidden;
+   input.required=!hidden&&!["PROXY_USERS","PROXY_GROUPS"].includes(input.name);
+  });
  }
  document.getElementById("save-auth").hidden=local && {{local_auth|tojson}};
+ document.getElementById("auth-error").hidden=true;
 }
+authForm.elements.PROXY_GROUPS.addEventListener("input", updateMode);
+authForm.addEventListener("submit",async event=>{
+ event.preventDefault();
+ const button=document.getElementById("save-auth"),error=document.getElementById("auth-error");
+ if(button.disabled)return;
+ error.hidden=true;
+ button.disabled=true;
+ showBusy(button,true);
+ try{
+  const response=await fetch(authForm.action,{method:"POST",body:new FormData(authForm),headers:{Accept:"application/json"}});
+  const result=await response.json();
+  if(response.ok && result.saved){
+   history.replaceState(null,"","#authentication");
+   location.reload();
+   return;
+  }
+  error.textContent=result.expired?"Session expired. Sign in again, then retry. No changes were saved.":"Sign-in settings weren’t saved. "+result.message;
+ }catch{
+  error.textContent="Replay couldn’t confirm the change. Reload Settings to check the active sign-in method.";
+ }
+ error.hidden=false;
+ button.disabled=false;
+ showBusy(button,false);
+});
 authMode.onchange=updateMode;
 updateMode();
 </script>

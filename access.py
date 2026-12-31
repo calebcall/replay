@@ -1,7 +1,8 @@
 """Single-admin accounts and explicit reverse-proxy trust."""
 
-import json
+import hashlib
 import hmac
+import json
 import os
 import re
 import secrets
@@ -22,9 +23,40 @@ import integrations
 import manager
 
 PUBLIC = {"static", "live", "playlist", "guide"}
+AUTHENTIK = {
+    "PROXY_USER_HEADER": "X-Authentik-Username",
+    "PROXY_GROUP_HEADER": "X-Authentik-Groups",
+    "PROXY_GROUP_SEPARATOR": "|",
+}
 failures = deque()
 lock = threading.Lock()
-logins = {}
+
+
+def restore_sessions(app):
+    """Load the per-installation signing key after the initial settings migration."""
+    with closing(manager.connect()) as db:
+        db.execute("BEGIN IMMEDIATE")
+        cipher = integrations.cipher()
+        saved = manager.load(db, "session_signing_key", None)
+        if not saved:
+            saved = cipher.encrypt(secrets.token_bytes(32)).decode()
+            manager.save(db, "session_signing_key", saved)
+        app.secret_key = cipher.decrypt(saved.encode())
+
+
+def session_digest():
+    return hashlib.sha256(session.get("sid", "").encode()).hexdigest()
+
+
+def local_user():
+    if not session.get("sid"):
+        return None
+    with closing(manager.connect()) as db:
+        row = db.execute(
+            "SELECT username FROM local_sessions WHERE digest=? AND expires>?",
+            (session_digest(), time.time()),
+        ).fetchone()
+        return row[0] if row else None
 
 
 def mode():
@@ -68,17 +100,25 @@ def trusted_user():
         abort(403, "Untrusted reverse proxy.")
     name = request.headers.get(identity_header(), "").strip()
     if not name or "," in name:
+        if request.endpoint == "configure_login" and g.get("user"):
+            abort(
+                403,
+                f"Replay expected one username in {identity_header()}. Check which header your proxy sends.",
+            )
         abort(403, "The proxy must provide a single authenticated username.")
     users, groups = items("PROXY_USERS"), items("PROXY_GROUPS")
     if users and name not in users:
-        abort(403)
+        abort(403, "The proxy username is outside the allowed usernames.")
     if groups:
         value = request.headers.get(
             connections.get("PROXY_GROUP_HEADER", "X-Forwarded-Groups"), ""
         )
         separator = connections.get("PROXY_GROUP_SEPARATOR", ",") or ","
         if not groups.intersection(part.strip() for part in value.split(separator)):
-            abort(403)
+            abort(
+                403,
+                "The proxy supplied no matching group. Check the header, separator and allowed groups.",
+            )
     return name
 
 
@@ -89,12 +129,13 @@ def login(user, notice=None):
         flash(notice)
     sid = secrets.token_urlsafe()
     session.update(sid=sid, csrf=secrets.token_urlsafe())
-    with lock:
-        now = time.monotonic()
-        for key in list(logins):
-            if logins[key][1] <= now:
-                logins.pop(key)
-        logins[sid] = (user, now + 43200)
+    now = int(time.time())
+    with closing(manager.connect()) as db, db:
+        db.execute("DELETE FROM local_sessions WHERE expires<=?", (now,))
+        db.execute(
+            "INSERT INTO local_sessions VALUES(?,?,?)",
+            (session_digest(), user, now + 43200),
+        )
     return redirect("./", 303)
 
 
@@ -128,8 +169,8 @@ def register(app):
             if request.endpoint in ("signin", "logout", "account_page"):
                 return redirect("./", 303)
         elif mode() == "local":
-            user, expires = logins.get(session.get("sid"), (None, 0))
-            if user and expires > time.monotonic():
+            user = local_user()
+            if user:
                 g.user = user
             elif request.endpoint != "signin":
                 if request.method == "POST":
@@ -137,6 +178,19 @@ def register(app):
                 return redirect((base.path.rstrip("/") or "") + "/login", 303)
         else:
             abort(503, "Unknown Replay authentication mode.")
+
+    @app.errorhandler(400)
+    @app.errorhandler(403)
+    @app.errorhandler(409)
+    def authentication_error(error):
+        if request.endpoint != "configure_login":
+            return error
+        expired = error.code == 403 and not g.get("user") and mode() == "local"
+        if request.accept_mimetypes.best == "application/json":
+            return {"message": error.description, "expired": expired}, error.code
+        return render_template(
+            "auth-error.html", expired=expired, reason=error.description
+        ), error.code
 
     @app.after_request
     def protect(response):
@@ -157,6 +211,8 @@ def register(app):
         return dict(
             local_auth=mode() == "local",
             identity_header=identity_header(),
+            authentik_mode=mode() == "proxy"
+            and all(connections.get(k) == v for k, v in AUTHENTIK.items()),
             proxy_restricted=bool(items("PROXY_USERS") or items("PROXY_GROUPS")),
             proxy={k: connections.get(k, "") for k in integrations.AUTH_FIELDS},
         )
@@ -169,16 +225,30 @@ def register(app):
             for k in integrations.AUTH_FIELDS
             if k != "AUTH_MODE"
         }
+        if target == "authentik":
+            target = "proxy"
+            values.update(AUTHENTIK)
         values["AUTH_MODE"] = target
         if target not in ("local", "proxy"):
             abort(400)
         record = None
         if target == "proxy":
-            for field in ("PROXY_USER_HEADER", "PROXY_GROUP_HEADER"):
-                if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", values[field]):
-                    abort(400, "Enter valid identity and group header names.")
-            if not values["TRUSTED_PROXIES"] or not values["PROXY_GROUP_SEPARATOR"]:
-                abort(400, "Enter a trusted proxy and group separator.")
+            if not values["TRUSTED_PROXIES"]:
+                abort(400, "Enter the address or DNS name of your reverse proxy.")
+            header = r"[A-Za-z0-9][A-Za-z0-9-]*"
+            if not re.fullmatch(header, values["PROXY_USER_HEADER"]):
+                abort(400, "Enter the header name your proxy uses for the username.")
+            for key in ("PROXY_USERS", "PROXY_GROUPS"):
+                if values[key] and not any(v.strip() for v in values[key].split(",")):
+                    abort(400, "Enter a name or leave the access list empty.")
+            if values["PROXY_GROUPS"] and not (
+                re.fullmatch(header, values["PROXY_GROUP_HEADER"])
+                and values["PROXY_GROUP_SEPARATOR"]
+            ):
+                abort(
+                    400,
+                    "Enter a group header and separator to restrict access by group.",
+                )
             # Check the actual peer and this administrator's headers before committing.
             token = connections.view.set(values)
             try:
@@ -208,12 +278,15 @@ def register(app):
             integrations.save("authentication", values, account=record)
         except ValueError:
             abort(409, "Reload Settings before changing authentication.")
-        with lock:
-            logins.clear()
         session.clear()
         if target == "local":
-            return login(username, "Local sign-in enabled.")
+            response = login(username, "Local sign-in enabled.")
+            if request.accept_mimetypes.best == "application/json":
+                return {"saved": True}
+            return response
         flash("Trusted proxy sign-in saved.")
+        if request.accept_mimetypes.best == "application/json":
+            return {"saved": True}
         return redirect("./settings#authentication", 303)
 
     @app.route("/login", methods=["GET", "POST"])
@@ -266,8 +339,8 @@ def register(app):
 
     @app.post("/logout")
     def logout():
-        with lock:
-            logins.pop(session.get("sid"), None)
+        with closing(manager.connect()) as db, db:
+            db.execute("DELETE FROM local_sessions WHERE digest=?", (session_digest(),))
         session.clear()
         return redirect((base.path.rstrip("/") or "") + "/login", 303)
 
@@ -283,8 +356,8 @@ def register(app):
             ):
                 return render_template("login.html", change=True, error=True), 400
             with closing(manager.connect()) as db:
+                db.execute("DELETE FROM local_sessions")
                 manager.save(
                     db, "account", dict(name=g.user, hash=generate_password_hash(new))
                 )
-            logins.clear()
         return login(g.user, "Password changed.")

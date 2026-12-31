@@ -44,6 +44,7 @@ def connect():
     db.executescript("""
     CREATE TABLE IF NOT EXISTS title_matches(provider TEXT,label TEXT,choice TEXT,results TEXT,updated INTEGER,
         PRIMARY KEY(provider,label));
+    CREATE TABLE IF NOT EXISTS local_sessions(digest TEXT PRIMARY KEY, username TEXT NOT NULL, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS settings(name TEXT PRIMARY KEY,value TEXT);
     CREATE TABLE IF NOT EXISTS parents(provider TEXT,external INTEGER,url TEXT,remote INTEGER,path TEXT,PRIMARY KEY(provider,external));
     CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY, key TEXT, provider TEXT,external INTEGER,

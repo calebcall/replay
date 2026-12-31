@@ -282,7 +282,9 @@ def save(name, changes, quality=None, interval=None, options=None, *, account=No
         if interval is not None:
             write("refresh_seconds", interval)
         write("connections", cipher().encrypt(json.dumps(settings).encode()).decode())
-        if name != "authentication":
+        if name == "authentication":
+            db.execute("DELETE FROM local_sessions")
+        else:
             db.execute("UPDATE jobs SET candidate=0")
         db.commit()
         connections.current = settings

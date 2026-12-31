@@ -491,6 +491,7 @@ def live(key):
 
 if __name__ == "__main__":
     integrations.restore()
+    access.restore_sessions(app)
     threading.Thread(
         target=title_lookup.worker, args=(manager.connect, manager.load), daemon=True
     ).start()
