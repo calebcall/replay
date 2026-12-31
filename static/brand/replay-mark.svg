@@ -1,26 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100" role="img" aria-label="Replay">
   <title>Replay</title>
   <defs>
-    <linearGradient id="blue" x2="0" y2="1">
-      <stop stop-color="#64B7FF"/>
-      <stop offset=".14" stop-color="#1487FE"/>
-      <stop offset=".8" stop-color="#0142FB"/>
-      <stop offset="1" stop-color="#002ADF"/>
-    </linearGradient>
-    <linearGradient id="red" x1=".15" y1=".15" x2=".65" y2=".95">
-      <stop stop-color="#FF537B"/>
-      <stop offset=".22" stop-color="#FF2358"/>
-      <stop offset=".72" stop-color="#F50B4F"/>
-      <stop offset="1" stop-color="#D9073F"/>
-    </linearGradient>
-    <linearGradient id="orange" x1=".18" y1=".1" x2=".47" y2="1">
-      <stop stop-color="#FFBA56"/>
-      <stop offset=".36" stop-color="#FF861A"/>
-      <stop offset=".86" stop-color="#FA7604"/>
-      <stop offset="1" stop-color="#E36000"/>
+    <linearGradient id="replay" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="35.84" y2="93.36">
+      <stop offset="5%" stop-color="#73C2FF"/>
+      <stop offset="20%" stop-color="#1487FE"/>
+      <stop offset="53%" stop-color="#0142FB"/>
+      <stop offset="63%" stop-color="#0034FB"/>
+      <stop offset="63%" stop-color="#FF426D"/>
+      <stop offset="69%" stop-color="#FF2358"/>
+      <stop offset="78%" stop-color="#F50B4F"/>
+      <stop offset="82.5%" stop-color="#E50948"/>
+      <stop offset="82.5%" stop-color="#FFAC3F"/>
+      <stop offset="89%" stop-color="#FF861A"/>
+      <stop offset="98%" stop-color="#FA7604"/>
+      <stop offset="100%" stop-color="#F56E01"/>
     </linearGradient>
   </defs>
-  <path fill="url(#blue)" fill-rule="evenodd" d="M11 15Q11 4 22 4H54C73 4 86 14 89 30Q90 34 86 36L15 76Q11 78 11 73ZM34 23Q34 17 39.2 20L60 31.5Q65.2 34.5 60 37.5L39.2 49.5Q34 52.5 34 46.5Z"/>
-  <path fill="url(#red)" d="M11 85Q11 82 14 80L86 40Q90 38 89 43Q87 58 72 66L22 94Q11 100 11 90Z"/>
-  <path fill="url(#orange)" d="M48 83L68 72Q71 70 74 73L91 90Q96 96 88 96H64Q60 96 57 93L48 86Q46 84 48 83Z"/>
+  <path fill="url(#replay)" fill-rule="evenodd" d="
+    M9 13 Q9 4 18 4 H52 C73 4 85 16 85 35 C85 48 78 58 66 63
+    L87 90 Q91 96 84 96 H65 Q61 96 58 92 L39 66 H33 V90
+    Q33 96 27 96 H15 Q9 96 9 90 Z
+    M33 22 Q33 16 38.5 19 L60 31 Q66 34.5 60 38 L38.5 50 Q33 53 33 47 Z"/>
 </svg>
