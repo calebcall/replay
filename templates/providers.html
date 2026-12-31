@@ -7,6 +7,9 @@
 output{display:block;margin-top:12px;font-size:13px;overflow-wrap:anywhere}
 output[data-state=success]{color:#91dec5}
 output[data-state=error]{color:#ff9797}
+.remove-connection{margin-top:18px}
+.remove-connection summary{display:inline-block;background:none;border:0;color:var(--quiet);padding:5px 0;text-decoration:underline;text-underline-offset:3px}
+.remove-connection button{background:#382327;color:#ffb9be;border-color:#80444a}
 button:disabled{cursor:wait;opacity:.6}
 </style><body>{% include 'nav.html' %}
 <main class="admin">
@@ -38,9 +41,16 @@ button:disabled{cursor:wait;opacity:.6}
 {% for id, name in row.profiles.items() if id != row.quality|string %}<option value="{{id}}">{{name}}</option>{% endfor %}
 </select></label></div>
 {% endif %}{% endif %}
-<div class="actions"><button value="test">Test connection</button><button value="save">Save</button>
-{% if row.overridden %}<button value="reset" formnovalidate>Use deployment settings</button>{% endif %}</div>
-<output role="status"></output></form>{% endif %}</section>
+<div class="actions"><button value="test">Test connection</button><button value="save">Save</button></div>
+<output role="status"></output>
+{% if row.overridden %}
+<details class="remove-connection">
+<summary>Manage saved connection</summary>
+<p>Removing the saved {{row.title}} connection deletes its settings from Replay. {% if row.deployed %}Replay will use the {{row.title}} settings supplied by the deployment.{% else %}No complete connection is configured in the deployment. {{row.title}} will be disconnected.{% endif %}</p>
+<button value="reset" formnovalidate>Remove saved connection</button>
+</details>
+{% endif %}
+</form>{% endif %}</section>
 {% endfor %}</main>
 <script>
 {% include "providers.js" %}

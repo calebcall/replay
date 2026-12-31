@@ -100,7 +100,10 @@ for (const form of document.querySelectorAll(".setting form")) {
     const action = event.submitter?.value || "test";
     if (
       action === "reset" &&
-      !confirm("Remove the saved override and restore deployment settings?")
+      !confirm(
+        form.querySelector(".remove-connection p").textContent +
+          "\n\nRemove saved connection?",
+      )
     )
       return;
     submit(action);

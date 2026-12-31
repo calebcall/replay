@@ -68,7 +68,14 @@ class ProviderTests(TestCase):
         integrations.restore()
         self.assertEqual(connections.get("SONARR_KEY"), "new-private-key")
         self.assertTrue(providers.is_shared("sonarr"))
-        self.assertNotIn(b"new-private-key", self.client.get("/providers").data)
+        html = self.client.get("/providers").data
+        self.assertNotIn(b"new-private-key", html)
+        self.assertIn(b'<details class="remove-connection">', html)
+        self.assertIn(
+            b"Replay will use the Sonarr settings supplied by the deployment.", html
+        )
+        self.assertNotIn(b"Use deployment settings", html)
+        self.assertIn(b'value="4">HD</option>', html)
         self.assertEqual(self.post(action="reset").status_code, 200)
         integrations.restore()
         self.assertEqual(connections.get("SONARR_KEY"), "old-private-key")

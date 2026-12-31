@@ -291,6 +291,10 @@ def register(app, wake):
                         url and (name == "xmltv" or connections.get(fields[1]))
                     ),
                     overridden=fields[0] in connections.current,
+                    deployed=bool(
+                        os.getenv(fields[0])
+                        and (name == "xmltv" or os.getenv(fields[1]))
+                    ),
                     root=connections.get(name.upper() + "_ROOT", ""),
                     quality=cfg.get(QUALITY.get(name)),
                     profiles=options.get("profiles", {}),
