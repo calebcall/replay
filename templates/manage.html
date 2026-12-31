@@ -1,6 +1,7 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{page|capitalize}} · Replay</title>
-<style>{% include 'guide.css' %}</style>
+<style>{% include 'guide.css' %}
+:root { --accent: {{accent}}; }</style>
 <body>{% include 'nav.html' %}
 <main class="admin">
 <div class="heading"><div><h1>{{page|capitalize}}</h1>
@@ -45,6 +46,10 @@ lookup.oninput=()=>{
 };
 </script>
 {% else %}
+<section id="appearance" class="setting"><div><h2>Appearance</h2><p>Accent color for {{g.user}} across Replay on all devices.</p></div>
+<form action="./preferences" method="post" class="palette"><input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="field" value="accent">
+{% for name,color in accents.items() %}<button name="value" value="{{name}}" aria-label="{{name}}" title="{{name}}" aria-pressed="{{'true' if color==accent else 'false'}}" style="background:{{color}}">{{'✓' if color==accent else ''}}</button>{% endfor %}
+</form></section>
 <section class="setting"><div><h2>Authentication</h2><p>Signed in as {{g.user}}</p></div><div>
 {% if local_auth %}<b>Local account</b><p>For single sign-on, configure your reverse proxy to authenticate users and replace the identity header. Set AUTH_MODE=proxy, TRUSTED_PROXIES and PROXY_USER_HEADER in your deployment, then restart Replay.</p>
 {% else %}<b>Trusted proxy</b><p>Identity header · {{identity_header}}</p><p>{{'Replay applies additional restrictions.' if proxy_restricted else 'Your proxy controls administrator access.'}}</p>{% endif %}

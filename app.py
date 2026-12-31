@@ -20,11 +20,13 @@ import controls
 import filler
 import integrations
 import manager
+import preferences
 from library import Library, coverage, playback, schedule_alternates
 from lineup import DATA, SOURCE, Silo, env, parse, read_feed
 
 app = Flask(__name__)
 access.register(app)
+preferences.register(app)
 controls.register(app)
 integrations.register(app, controls.wake)
 active_hours = 48
@@ -208,6 +210,7 @@ def home():
                 filler=ch.get("filler", "off"),
                 branding=ch.get("branding", "none"),
                 name=ch["name"],
+                logo=ch.get("logo", ""),
                 slots=slots,
                 seconds=sum(map(duration, slots)),
                 matched=sum(duration(s) for s in slots if s["path"]),

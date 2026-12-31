@@ -75,8 +75,14 @@ def parse(root, now, channels, hours=48):
     for c in root.findall("channel"):
         key = c.get("id", "")
         if re.fullmatch(r"[\w.:-]+", key) and (not channels or key in channels):
+            icon = c.find("icon")
+            logo = icon.get("src", "") if icon is not None else ""
             schedule[key] = dict(
-                name=" ".join(c.findtext("display-name", key).split()), slots=[]
+                logo=re.sub("^http:", "https:", logo)
+                if logo.startswith(("http://", "https://"))
+                else "",
+                name=" ".join(c.findtext("display-name", key).split()),
+                slots=[],
             )
     for p in root.findall("programme"):
         key = p.get("channel")

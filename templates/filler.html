@@ -2,7 +2,8 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Broadcast filler · Replay</title>
 <style>{% include 'guide.css' %}
-main{max-width:720px;padding-bottom:50px}label{display:block;padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}input{accent-color:var(--green);margin-right:8px}button{margin-top:20px}
+:root { --accent: {{accent}}; }
+main{max-width:720px;padding-bottom:50px}label{display:block;padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}input{accent-color:var(--accent);margin-right:8px}button{margin-top:20px}
 </style></head><body>{% set page="settings" %}{% include "nav.html" %}
 <main class="clips"><p><a href="./settings#filler">← Settings</a></p>
 <h1>Broadcast filler</h1>

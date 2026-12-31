@@ -152,3 +152,54 @@ class AccessTests(TestCase):
             self.assertEqual(
                 self.client.get("/settings", headers=headers).status_code, 403
             )
+
+    def test_preferences_follow_identity(self):
+        with patch.dict(
+            os.environ,
+            AUTH_MODE="proxy",
+            TRUSTED_PROXIES="127.0.0.1",
+            PROXY_USER_HEADER="Remote-User",
+            PROXY_USERS="",
+            PROXY_GROUPS="",
+        ):
+            headers = {"Remote-User": "alice"}
+            self.client.get("/", headers=headers)
+
+            def save(field, value, **extra):
+                return self.client.post(
+                    "/preferences",
+                    headers=headers,
+                    data=dict(
+                        field=field, value=value, csrf=token(self.client), **extra
+                    ),
+                ).status_code
+
+            self.assertEqual(
+                self.client.post("/preferences", headers=headers).status_code, 403
+            )
+            self.assertEqual(save("accent", "bogus"), 400)
+            self.assertEqual(save("accent", "Blue"), 303)
+            self.assertEqual(save("compact", "true"), 204)
+            self.assertEqual(save("favorite", "true", channel="abc"), 204)
+            other = app.app.test_client()
+            for url in ("/", "/settings", "/requests", "/providers"):
+                self.assertIn(
+                    b"--accent: #60a5fa;", other.get(url, headers=headers).data
+                )
+                self.assertNotIn(
+                    b"--accent: #60a5fa;",
+                    other.get(url, headers={"Remote-User": "bob"}).data,
+                )
+            self.assertIn(
+                b'class="scroll compact"', other.get("/", headers=headers).data
+            )
+            self.assertNotIn(
+                b'class="scroll compact"',
+                other.get("/", headers={"Remote-User": "bob"}).data,
+            )
+            with manager.connect() as db:
+                self.assertEqual(
+                    manager.load(db, "preferences:proxy:alice", {})["favorites"],
+                    ["abc"],
+                )
+        self.assertNotIn(b"--accent: #60a5fa;", signed_in("secret").get("/").data)

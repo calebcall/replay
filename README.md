@@ -21,6 +21,12 @@ Run `docker compose up -d --build` with Docker Compose 2.24 or later. Without a 
 
 Open Requests at `/requests` or Settings at `/settings`. The original `/manage` link still opens Requests. The initial deployment has both providers off, request submission off and cleanup in dry run. The missing-media preview groups unfilled, identifiable slots by movie or season, or by episode for Sonarr. It is a planning estimate. Missing file matches can reflect naming differences. Smart playback can read configured library catalogs independently of requests.
 
+### Personal preferences
+
+Choose an accent under Settings → Appearance. It applies across Replay. Star channels in Live to filter by Favorites, or use the compact rows button to fit more stations. Replay stores these choices in SQLite by authentication mode and username. Use the same identity on another device to see your settings. Changing your proxy username starts a separate set of preferences.
+
+Guide tiles use blue for series and purple for movies. Open a listing to check what will play, or filter by availability. Channel logos load directly in the browser over HTTPS from the XMLTV feed’s image hosts. Initials appear when a logo is unavailable.
+
 ### Management access
 
 Use HTTPS and restrict the service to trusted networks. The M3U playlist, XMLTV guide and live streams remain accessible without signing in so Silo can play them. Replay requires authentication for the UI, previews, reports and changes.

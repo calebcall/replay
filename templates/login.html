@@ -1,8 +1,9 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Replay · Account</title><style>{% include 'guide.css' %}
+:root { --accent: {{accent}}; }
 body{padding:0;display:grid;place-items:center;min-height:100dvh}
 main{width:min(100%,490px)}.brand{justify-content:center;margin:0 0 26px}
-h1{font-size:24px;margin-bottom:20px}button{width:100%;background:var(--ink);color:#141417}
+h1{font-size:24px;margin-bottom:20px}button{width:100%;background:var(--accent);color:black}
 </style><body><main class="admin"><div class="brand row">Replay</div><section>
 <h1>{{'Change password' if change else 'Create administrator' if setup else 'Sign in'}}</h1>
 {% if error %}<p class="warn" role="alert">Check your credentials and try again.</p>{% endif %}

@@ -7,8 +7,8 @@ const clock = (t) =>
   });
 const day = (t) =>
   new Date(t * 1000).toLocaleDateString([], {
-    weekday: "short",
-    month: "short",
+    weekday: "long",
+    month: "long",
     day: "numeric",
   });
 const unit = demo ? 60 : 1800,
@@ -25,13 +25,20 @@ root.style.setProperty("--length", "calc(var(--tick) * " + count + ")");
 document
   .querySelectorAll("time")
   .forEach((t) => (t.textContent = clock(t.dataset.t)));
-$("zone").textContent = Intl.DateTimeFormat().resolvedOptions().timeZone;
+$("zone").textContent = new Intl.DateTimeFormat([], { timeZoneName: "short" })
+  .formatToParts(new Date())
+  .find((part) => part.type === "timeZoneName").value;
 const days = new Map();
 for (let n = 0; n < count; n++) {
   const t = origin + n * unit,
     label = document.createElement("span");
   const midnight = n && !days.has(day(t));
-  label.textContent = midnight ? day(t) : clock(t);
+  label.textContent = midnight
+    ? new Date(t * 1000).toLocaleDateString([], {
+        month: "short",
+        day: "numeric",
+      })
+    : clock(t);
   if (midnight) label.className = "midnight";
   label.dataset.index = n;
   $("ticks").append(label);
@@ -48,7 +55,7 @@ function position() {
     left = viewport.scrollLeft,
     width = viewport.clientWidth - station;
   const x = ((cursor() - origin) / unit) * scale;
-  const center = Math.max(left + 42, Math.min(x, left + width - 42));
+  const center = Math.max(left + 48, Math.min(x, left + width - 48));
   const outside = x < left || x > left + width;
   $("needle").style.left = station + x + "px";
   $("clock").style.left = center + "px";
@@ -61,14 +68,15 @@ function position() {
     const offset = Number(tick.dataset.index) * scale;
     if (offset < left - scale || offset > left + width) continue;
     tick.style.visibility =
-      !outside && offset < center + 42 && offset + 95 > center - 42
+      !outside && offset + 10 < center + 44 && offset + 68 > center - 44
         ? "hidden"
         : "";
   }
 }
 function refreshTime() {
   const now = cursor();
-  $("clock").textContent = clock(now);
+  $("clock").textContent = "Now " + clock(now);
+  $("date").textContent = day(now) + " · " + clock(now);
   for (const b of blocks) {
     const { start, end } = b.dataset;
     const live = start <= now && now < end;
@@ -77,16 +85,22 @@ function refreshTime() {
     if (live)
       b.style.setProperty(
         "--progress",
-        (100 * (now - start)) / (end - start) + "%",
+        (100 * (now - Math.max(start, origin))) /
+          (end - Math.max(start, origin)) +
+          "%",
       );
   }
   const today = new Date(now * 1000);
-  for (const id of ["tonight", "tomorrow"]) {
+  for (const [id, hour] of [
+    ["soon", today.getHours() + 1],
+    ["later", today.getHours() + 3],
+    ["tomorrow", 24],
+  ]) {
     const target = new Date(today);
-    if (id === "tomorrow") target.setDate(today.getDate() + 1);
-    target.setHours(id === "tonight" ? 20 : 0, 0, 0, 0);
+    target.setHours(hour, 0, 0, 0);
     const t = target.getTime() / 1000;
-    $(id).hidden = demo || t <= now || t >= limit;
+    $(id).hidden = demo || (id !== "tomorrow" && hour >= 24) || t >= limit;
+    if (id !== "tomorrow") $(id).textContent = clock(t);
     $(id).onclick = () => jump((t - origin) / unit);
   }
   position();
@@ -99,15 +113,73 @@ for (const b of blocks) {
   b.style.width = "max(2px, calc(var(--tick) * " + width + " - 2px))";
   b.title =
     clock(d.start) + " – " + clock(d.end) + " · " + d.title + " " + d.number;
+  const range = b.querySelector(".range");
+  if (range) range.textContent = clock(d.start) + " – " + clock(d.end);
+  b.title +=
+    " · " +
+    (d.alt
+      ? "Playing instead: " + d.alt
+      : d.preview
+        ? "Exact match"
+        : "Missing");
   b.onclick = () => openDetail(b);
 }
 function stationOf(b) {
   return b.closest(".channel").querySelector(".station");
 }
+const channels = [...document.querySelectorAll(".channel")];
+let favoritesOnly = false;
+function showChannels(only) {
+  favoritesOnly = only;
+  let total = 0,
+    selected = 0;
+  for (const row of channels) {
+    const favorite =
+      row.querySelector(".favorite").getAttribute("aria-pressed") === "true";
+    if (favorite) selected++;
+    row.hidden = only && !favorite;
+    if (!row.hidden) total++;
+  }
+  $("favCount").textContent = selected;
+  $("channelCount").textContent = total;
+  $("all").setAttribute("aria-pressed", String(!only));
+  $("favorites").setAttribute("aria-pressed", String(only));
+  $("emptyFavorites").hidden = !only || total > 0;
+  filter();
+}
+async function savePreference(button, field, channel = "") {
+  const value = button.getAttribute("aria-pressed") !== "true";
+  button.disabled = true;
+  try {
+    const response = await fetch("./preferences", {
+      method: "POST",
+      body: new URLSearchParams({ csrf, field, channel, value }),
+    });
+    if (response.status !== 204) throw Error();
+    $("prefError").hidden = true;
+    button.setAttribute("aria-pressed", String(value));
+    if (field === "compact") viewport.classList.toggle("compact", value);
+    else showChannels(favoritesOnly);
+  } catch {
+    $("prefError").hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+}
+for (const row of channels) {
+  const button = row.querySelector(".favorite");
+  button.onclick = () =>
+    savePreference(button, "favorite", stationOf(button).dataset.id);
+}
+$("all").onclick = () => showChannels(false);
+$("favorites").onclick = () => showChannels(true);
+$("kind").onchange = filter;
+showChannels(false);
 function filter() {
   const term = $("search").value.trim().toLowerCase(),
     state = $("filter").value;
-  const active = !!(term || state),
+  const kind = $("kind").value;
+  const active = !!(term || state || kind),
     results = $("matches");
   results.replaceChildren();
   results.hidden = !active;
@@ -120,6 +192,8 @@ function filter() {
     .filter((b) => {
       const d = b.dataset;
       return (
+        !b.closest(".channel").hidden &&
+        (!kind || d.kind === kind) &&
         (!state || d.state === state) &&
         [d.title, d.number, d.subtitle, d.alt, stationOf(b).dataset.name]
           .join(" ")
@@ -147,6 +221,7 @@ function filter() {
 function jump(n) {
   $("search").value = "";
   $("filter").value = "";
+  $("kind").value = "";
   filter();
   $("scroll").scrollLeft = n * px();
   position();
@@ -159,10 +234,7 @@ $("back").onclick = () => jump($("scroll").scrollLeft / px() - 2);
 $("next").onclick = () => jump($("scroll").scrollLeft / px() + 2);
 $("scroll").onscroll = position;
 new ResizeObserver(position).observe(viewport);
-$("compact").onclick = () => {
-  const compact = viewport.classList.toggle("compact");
-  $("compact").setAttribute("aria-pressed", String(compact));
-};
+$("compact").onclick = () => savePreference($("compact"), "compact");
 viewport.onkeydown = (event) => {
   const b = event.target;
   if (!b.matches(".block")) return;
@@ -177,10 +249,15 @@ viewport.onkeydown = (event) => {
     case "ArrowUp":
     case "ArrowDown": {
       const row = b.closest(".channel");
-      const other =
+      let other =
         event.key === "ArrowUp"
           ? row.previousElementSibling
           : row.nextElementSibling;
+      while (other?.hidden)
+        other =
+          event.key === "ArrowUp"
+            ? other.previousElementSibling
+            : other.nextElementSibling;
       const at = Math.max(
         +b.dataset.start,
         origin + (viewport.scrollLeft / px()) * unit,

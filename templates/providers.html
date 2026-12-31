@@ -1,8 +1,9 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Providers · Replay</title>
 <style>{% include 'guide.css' %}
+:root { --accent: {{accent}}; }
 .actions{display:flex;gap:9px;flex-wrap:wrap}
-.actions button[value=save]{background:var(--ink);color:var(--panel)}
+.actions button[value=save]{background:var(--accent);color:black}
 output{display:block;margin-top:12px;font-size:13px;overflow-wrap:anywhere}
 output[data-state=success]{color:#91dec5}
 output[data-state=error]{color:#ff9797}
