@@ -95,7 +95,7 @@ Mount approved clips read-only under DATA_DIR/filler (normally /app/data/filler)
 
 ### Smart fallback and on-screen graphics
 
-In file mode, choose **Smart** on a station to try the same season first, then other seasons. If those fail, Rewind considers exact library matches from the current guide across all stations. These must share a programme type and XMLTV genre. It favors genre overlap, variety, similar years and a close runtime. When the scheduled US rating is recognized, cross-show picks need a recognized rating at or below it. Same-show episodes from filenames lack ratings, so this feature cannot enforce parental controls.
+In file mode, choose **Smart** on a station to try the same season first, then other seasons. If those fail, Rewind considers exact library matches from the current guide across all stations. These must share a programme type and XMLTV genre. It favors genre overlap, episodes aired least recently, similar years and a close runtime. When the scheduled US rating is recognized, cross-show picks need a recognized rating at or below it. Same-show episodes from filenames lack ratings, so this feature cannot enforce parental controls.
 
 Each smart pick must run for 60–100% of its slot. Rewind checks the file duration with FFprobe, caching by path, size and modification time. It checks up to eight new candidates per slot and 128 per refresh. An unknown duration disqualifies a file. A two-hour gap protects against repeats on the station, including upcoming exact matches. Recent history is held in memory and resets on restart. If no candidate qualifies, the station uses its break setting.
 

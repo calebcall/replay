@@ -186,7 +186,7 @@ def schedule_alternates(lineup, library, rules, previous_lineup=None, now=0):
                     else None
                 )
                 choice = smart_choice(
-                    s, candidates, ready, blocked, last, durations, current
+                    s, candidates, ready, blocked, last, durations, current, recent
                 )
                 if choice:
                     s["alternate"] = choice

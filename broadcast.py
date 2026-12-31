@@ -52,7 +52,7 @@ def rating(slot):
     return RATINGS.get(re.sub("[^A-Z0-9]", "", slot.get("rating", "").upper()))
 
 
-def smart_choice(slot, episodes, pool, blocked, last, durations, current):
+def smart_choice(slot, episodes, pool, blocked, last, durations, current, recent=None):
     seconds = slot["end"] - slot["start"]
     limit = rating(slot)
     genres = set(slot.get("genres", []))
@@ -104,6 +104,7 @@ def smart_choice(slot, episodes, pool, blocked, last, durations, current):
         rank = (
             tier,
             overlap,
+            (recent or {}).get(path, -1),
             item["title"] == last,
             years // 5,
             seconds - length,

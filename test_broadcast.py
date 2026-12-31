@@ -73,6 +73,17 @@ class BroadcastTests(TestCase):
         for length in (0, 1079, 1801):
             self.assertEqual(pick(length)["season"], 1)
 
+    @patch("broadcast.runtime", return_value=1350)
+    def test_use_fresh_episodes_before_repeating_after_cooldown(self, probe):
+        slots = [slot(i * 1800) for i in range(12)]
+        source = [slot(path=str(i), episode=i, title="Other") for i in range(1, 8)]
+        channels = {"a": {"slots": slots}, "b": {"slots": source}}
+        schedule_alternates(channels, SimpleNamespace(files={}), {"a": "smart"})
+        self.assertEqual(
+            [playback(s)["episode"] for s in slots],
+            [1, 2, 3, 4, 5, 6, 7, 1, 2, 3, 4, 5],
+        )
+
     def test_overlay(self):
         now = slot(path="video", title="Test%':,[]")
         later = slot(1800, alternate=slot(path="other", title="Actual"))
