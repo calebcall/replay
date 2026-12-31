@@ -10,7 +10,7 @@ import requests
 
 import connections
 import providers
-from library import normalize, title_of
+from library import normalize
 
 ARR = {"sonarr": ("/series/lookup", "tvdbId"), "radarr": ("/movie/lookup", "tmdbId")}
 pending = threading.Event()
@@ -56,30 +56,29 @@ def lookup(db, j, term="", refresh=False):
     row = db.execute(
         "SELECT * FROM title_matches WHERE provider=? AND label=?", key
     ).fetchone()
-    if row and not refresh and (row["choice"] or row["updated"] > time.time() - 21600):
-        return json.loads(row["results"])
-    choices = search(j, term or j["title"])
-    exact = [
-        c
-        for c in choices
-        if normalize(c["title"]) == normalize(j["title"]) and normalize(c["title"])
-    ]
+    if row and not refresh and row["choice"]:
+        return [json.loads(row["choice"])]
+    cached = row and not refresh and row["updated"] > time.time() - 21600
+    query = term or j["title"]
+    results = json.loads(row["results"]) if cached else search(j, query)
+    # Keep region and year qualifiers. Filename parsing discards both.
+    target = normalize(query)
+    exact = [c for c in results if target and normalize(c["title"]) == target]
+    choices = exact or results
+    original = target == normalize(j["title"])
     # XMLTV episode years are air dates, not series premiere years.
-    qualified = [c for c in choices if title_of(c["title"]) == normalize(j["title"])]
-    unique = (
-        not term
-        and len(exact) == 1
-        and (j["provider"] != "sonarr" or len(qualified) <= 1)
-        and (j["provider"] == "sonarr" or j["year"])
-    )
+    unique = original and len(exact) == 1 and (j["provider"] == "sonarr" or j["year"])
     choice = json.dumps(exact[0]) if unique else None
+    if cached and not choice and choices == results:
+        return choices
+    updated = row["updated"] if cached else (int(time.time()) if original else 0)
     providers.require(not connections.stale(), "Connection changed. Retry the search.")
     db.execute(
         """INSERT INTO title_matches(provider,label,choice,results,updated)
         VALUES(?,?,?,?,?) ON CONFLICT(provider,label) DO UPDATE SET
         results=excluded.results, updated=excluded.updated,
         choice=coalesce(title_matches.choice,excluded.choice)""",
-        (*key, choice, json.dumps(choices), int(time.time()) if not term else 0),
+        (*key, choice, json.dumps(choices), updated),
     )
     db.commit()
     return choices

@@ -45,7 +45,11 @@ function matchTitle(form, key, title, provider) {
         ...choices.map((c) => new Option(label(c), c.id)),
       );
       options.hidden =
-        !choices.length || data.approved || (saved && !("term" in params));
+        !choices.length ||
+        data.approved ||
+        (saved &&
+          (!("term" in params) ||
+            (choices.length === 1 && choices[0].id === saved.id)));
       const note = saved
         ? (data.approved ? "Approved · " : "Matched · ") + label(saved)
         : "";

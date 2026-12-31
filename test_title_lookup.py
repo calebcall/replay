@@ -1,3 +1,4 @@
+import json
 import tempfile
 import time
 from pathlib import Path
@@ -82,8 +83,70 @@ class TitleTests(TestCase):
         self.assertIn("Sonarr · Matched".encode(), self.client.get("/requests").data)
         self.assertIn(b'data-field="tvdb"', self.client.get("/settings").data)
 
+    def test_full_title_beats_regional_editions_and_spinoffs(self):
+        self.slot.update(title="Impractical Jokers", season=12, episode=5)
+        self.refresh()
+        self.search.return_value = [
+            dict(title="Impractical Jokers (UK)", tvdbId=1),
+            dict(title="Impractical Jokers (QC)", tvdbId=2),
+            dict(title="Impractical Jokers: Dinner Party", tvdbId=3),
+            dict(title="Impractical Jokers", tvdbId=4, year=2011, network="TBS"),
+            dict(title="Aussie Jokers", tvdbId=5),
+        ]
+        result = self.client.post("/match", data=self.data()).json
+        self.assertEqual(result["match"]["id"], 4)
+        self.assertEqual(result["choices"], [result["match"]])
+        alternate = self.client.post(
+            "/match", data=dict(self.data(), term="Impractical Jokers (UK)")
+        ).json
+        self.assertEqual([c["id"] for c in alternate["choices"]], [1])
+        self.assertEqual(alternate["match"]["id"], 4)
+        self.client.post("/match", data=dict(self.data(), choice=1))
+        again = self.client.post(
+            "/match", data=dict(self.data(), term=self.slot["title"])
+        ).json
+        self.assertEqual(again["match"]["id"], 1)
+        self.submit.assert_not_called()
+
+    def test_cached_friends_results_are_reconsidered_without_search(self):
+        self.slot.update(title="Friends", season=6, episode=18)
+        self.refresh()
+        results = [
+            dict(id=i, title=t)
+            for i, t in enumerate(
+                ["Friends (2021)", "Friends (1979)", "LEGO Friends", "Friends"], 1
+            )
+        ]
+        results[-1].update(year=1994, network="NBC")
+        self.db.execute(
+            "INSERT INTO title_matches(provider,label,results,updated) VALUES(?,?,?,?)",
+            ("sonarr", self.jobs[0]["label"], json.dumps(results), self.now),
+        )
+        self.db.commit()
+        for i in (0, 1):
+            result = self.client.post("/match", data=self.data(i)).json
+            self.assertEqual(result["match"], results[-1])
+            self.assertEqual(result["choices"], [results[-1]])
+        self.search.assert_not_called()
+        self.submit.assert_not_called()
+
+    def test_search_again_keeps_only_exact_cheers(self):
+        self.slot.update(title="Cheers", season=1, episode=12)
+        self.refresh()
+        self.search.return_value = [
+            dict(title="Cheers", tvdbId=1, year=1982, network="NBC"),
+            dict(title="Cheer", tvdbId=2),
+            dict(title="Cheers (España)", tvdbId=3),
+            dict(title="Cheers to Me", tvdbId=4),
+        ]
+        result = self.client.post("/match", data=dict(self.data(), term="Cheers")).json
+        self.assertEqual(result["match"]["year"], 1982)
+        self.assertEqual(result["choices"], [result["match"]])
+        self.submit.assert_not_called()
+
     def test_manual_choice_and_request(self):
         self.search.return_value = [
+            dict(title="Example (UK)", tvdbId=6),
             dict(title="Example", tvdbId=7, year=1997),
             dict(title="Example", tvdbId=8, year=2009),
         ]
