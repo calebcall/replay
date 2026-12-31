@@ -13,6 +13,11 @@
   --panel: #1c1c20;
   --station: 304px;
   --tick: 150px;
+  --label-gap: 6px;
+  --text-gap: 8px;
+  --field-gap: 16px;
+  --section-gap: 20px;
+  --panel-padding: 24px;
   --accent: #8b5cf6;
   accent-color: var(--accent);
   scrollbar-color: #484850 #19191d;
@@ -107,7 +112,7 @@ main {
   flex-wrap: wrap;
 }
 .heading {
-  margin-bottom: 28px;
+  margin-bottom: 24px;
 }
 h1,
 h2 {
@@ -132,7 +137,7 @@ em,
   font-style: normal;
 }
 p {
-  line-height: 1.65;
+  line-height: 1.6;
   max-width: 72ch;
 }
 p a,
@@ -608,7 +613,7 @@ details button,
 }
 dialog {
   width: min(450px, 94%);
-  padding: 26px;
+  padding: var(--panel-padding);
   color: inherit;
   max-height: 90dvh;
   overflow: auto;
@@ -625,20 +630,38 @@ dialog::backdrop {
 }
 dialog h2 {
   font-size: 24px;
-  margin: 12px 0;
+  margin: var(--text-gap) 0;
 }
-dialog a,
-dialog label,
-dialog input,
-dialog select,
-dialog video {
+dialog > :is(p, a, label, video, #watch) {
+  display: block;
+  margin: 12px 0 0;
+}
+dialog :is(video, input, select) {
   display: block;
   width: 100%;
-  margin: 10px 0;
+}
+dialog label :is(input, select) {
+  margin-top: var(--label-gap);
+}
+dialog :is(p, a):empty {
+  display: none;
 }
 dialog form {
-  margin: 18px 0;
+  margin-top: var(--field-gap);
+  padding-top: var(--field-gap);
   border-top: 1px solid var(--line);
+}
+dialog form > :is(p, a, label) {
+  margin: 0;
+}
+dialog form > button {
+  justify-self: start;
+}
+dialog #once {
+  gap: var(--label-gap);
+}
+dialog #once .send-request {
+  margin-top: calc(var(--field-gap) - var(--label-gap));
 }
 dialog form button,
 #watch {
@@ -663,27 +686,84 @@ dialog form button,
 [hidden] {
   display: none !important;
 }
+.admin p,
+.clips p {
+  margin: 0;
+}
+.admin :is(p, small, em, h2, label),
+.clips {
+  overflow-wrap: anywhere;
+}
+.admin small {
+  line-height: 1.6;
+}
 .admin section {
-  padding: 24px;
-  margin-bottom: 20px;
-  scroll-margin: 18px;
+  padding: var(--panel-padding);
+  margin-bottom: var(--section-gap);
+  scroll-margin: var(--section-gap);
+}
+.admin > section:last-child {
+  margin-bottom: 0;
 }
 .setting {
   display: grid;
   grid-template-columns: minmax(170px, 30%) minmax(0, 1fr);
-  gap: 36px;
+  align-items: start;
+  gap: 32px;
+}
+.setting > div:first-child,
+.field-help,
+.approval-list {
+  display: grid;
+  gap: var(--text-gap);
+}
+.setting > :not(:first-child, .palette),
+#proxy-settings,
+#local-settings,
+.account-form,
+dialog form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--field-gap);
+}
+.setting > *,
+.fields > *,
+.title-match > * {
+  min-width: 0;
+}
+.setting :is(output, #results, #local-settings):empty {
+  display: none;
+}
+.admin details[open] > :not(summary, [hidden]) {
+  margin-top: var(--field-gap);
+}
+.admin details > small {
+  display: block;
+}
+.admin details[open] > label + small {
+  margin-top: var(--label-gap);
+}
+.admin section > :is(h1, h2, .row) + p,
+.admin .line > div > p {
+  margin-top: var(--text-gap);
+}
+.admin section > p + :is(form, #missing) {
+  margin-top: var(--field-gap);
+}
+.admin .stats + p {
+  margin: 0 0 var(--section-gap);
 }
 .fields,
 .stats {
   display: grid;
-  gap: 0 18px;
+  gap: var(--field-gap);
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .stats {
   grid-template-columns: repeat(4, 1fr);
   padding: 20px 0;
   gap: 0;
-  margin-bottom: 24px;
+  margin-bottom: var(--section-gap);
 }
 .stat {
   padding: 0 20px;
@@ -699,11 +779,11 @@ dialog form button,
   font-size: 23px;
   letter-spacing: -0.03em;
   font-weight: 750;
-  margin: 5px 0;
+  margin: 4px 0;
 }
 .admin label {
   display: block;
-  margin: 0 0 16px;
+  margin: 0;
   font-size: 13px;
   font-weight: 600;
 }
@@ -712,7 +792,7 @@ dialog form button,
 textarea {
   width: 100%;
   display: block;
-  margin-top: 7px;
+  margin-top: var(--label-gap);
   font-weight: 500;
 }
 textarea,
@@ -722,7 +802,7 @@ code {
 }
 .line {
   border-top: 1px solid var(--line);
-  padding: 15px 0;
+  padding: var(--field-gap) 0;
   overflow-wrap: anywhere;
 }
 .line:last-child {
@@ -733,25 +813,22 @@ code {
   min-width: 170px;
   font-weight: 650;
 }
-.line small {
+.line > div > small {
   display: inline-block;
   margin-top: 4px;
   font-weight: 500;
 }
-.line em {
-  margin-right: 16px;
-}
 .admin .row {
-  gap: 14px;
+  gap: 12px;
 }
 #history .row {
   justify-content: flex-start;
-  margin: 18px 0;
+  margin: var(--field-gap) 0;
 }
 .line form {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 12px;
 }
 details[open] {
   width: 100%;
@@ -767,7 +844,7 @@ details p {
   justify-content: flex-end;
   align-items: end;
   flex-wrap: wrap;
-  margin: 20px 0 30px;
+  margin: var(--section-gap) 0;
 }
 .save label,
 #filler label,
@@ -779,8 +856,10 @@ details label {
   justify-content: flex-start;
   margin-bottom: 0;
 }
-#results button {
-  margin: 0 5px 8px 0;
+#results {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--text-gap);
 }
 .admin section > .row input {
   max-width: 100%;
@@ -811,6 +890,21 @@ details label {
   }
   main {
     padding: 26px 20px;
+  }
+}
+@media (min-width: 781px) and (max-width: 1023px) {
+  header {
+    gap: 8px;
+  }
+  header a {
+    gap: 8px;
+    padding-inline: 6px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .brand {
+    font-size: 21px;
+    padding: 0;
   }
 }
 @media (max-width: 780px) {
@@ -858,7 +952,7 @@ details label {
   }
   .setting {
     grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
+    gap: var(--field-gap);
   }
   .stats {
     grid-template-columns: 1fr 1fr;
@@ -870,8 +964,9 @@ details label {
   .stat strong {
     font-size: 19px;
   }
-  .admin section {
-    padding: 16px;
+  :root {
+    --panel-padding: 16px;
+    --section-gap: 16px;
   }
   .live-guide {
     padding: 16px 12px;
@@ -1100,8 +1195,8 @@ button[aria-busy="true"]::after {
   width: 100%;
   min-width: 0;
   display: grid;
-  gap: 10px;
-  margin: 12px 0;
+  gap: 12px;
+  margin: 0;
 }
 .title-match :is(.match-search, .match-options) {
   display: flex;
@@ -1128,7 +1223,7 @@ button[aria-busy="true"]::after {
 .admin .approval-list {
   max-height: 260px;
   overflow: auto;
-  margin: 14px 0;
+  margin: 0;
 }
 .admin .approval-list label {
   display: flex;

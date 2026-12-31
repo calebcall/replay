@@ -2,12 +2,12 @@
 <title>Replay · Account</title><style>{% include 'guide.css' %}
 :root { --accent: {{accent}}; }
 body{padding:0;display:grid;place-items:center;min-height:100dvh}
-main{width:min(100%,490px)}.brand{justify-content:center;margin:0 0 26px}
-h1{font-size:24px;margin-bottom:20px}button{width:100%;background:var(--accent);color:black}
+main{width:min(100%,490px)}.admin .brand{justify-content:center;margin:0 0 var(--section-gap)}
+h1{font-size:24px;margin-bottom:0}.account-form{margin-top:var(--field-gap)}button{width:100%;background:var(--accent);color:black}
 </style><body>{% include 'feedback.html' %}<main class="admin"><div class="brand row">Replay</div><section>
 <h1>{{'Change password' if change else 'Create administrator' if setup else 'Sign in'}}</h1>
 {% if error %}<p class="warn" role="alert">{{'Enter a username and a password of 12 to 256 characters.' if setup else 'Check your credentials and try again.'}}</p>{% endif %}
-<form method="post"><input type="hidden" name="csrf" value="{{session.csrf}}">
+<form class="account-form" method="post"><input type="hidden" name="csrf" value="{{session.csrf}}">
 {% if setup %}<p>Choose a username and password to manage this Replay server.</p>{% endif %}
 {% if change %}<label>Current password<input name="current" type="password" required autocomplete="current-password"></label>
 {% else %}<label>Username<input name="username" required maxlength="64" autocomplete="username"></label>{% endif %}

@@ -8,10 +8,10 @@
 <option value="proxy" {{'selected' if not local_auth}}>Trusted proxy</option>
 </select></label>
 <div id="proxy-settings">
-<label>Trusted proxy address · required<input name="TRUSTED_PROXIES" value="{{proxy.TRUSTED_PROXIES}}" placeholder="Proxy hostname or IP address" required></label>
-<small>Replay received this request from <strong>{{request.remote_addr}}</strong>. Only trust an address that belongs to your authenticating proxy. Use its DNS name if its IP can change.</small>
-<label>Username header · <span id="username-requirement">optional</span><input name="PROXY_USER_HEADER" value="{{proxy.PROXY_USER_HEADER}}" placeholder="Leave blank for a shared profile"></label>
-<small>Leave blank to share favorites, accent color and row density. For individual profiles, enter the username header your proxy sets on every request.</small>
+<div class="field-help"><label>Trusted proxy address · required<input name="TRUSTED_PROXIES" value="{{proxy.TRUSTED_PROXIES}}" placeholder="Proxy hostname or IP address" required></label>
+<small>Replay received this request from <strong>{{request.remote_addr}}</strong>. Only trust an address that belongs to your authenticating proxy. Use its DNS name if its IP can change.</small></div>
+<div class="field-help"><label>Username header · <span id="username-requirement">optional</span><input name="PROXY_USER_HEADER" value="{{proxy.PROXY_USER_HEADER}}" placeholder="Leave blank for a shared profile"></label>
+<small>Leave blank to share favorites, accent color and row density. For individual profiles, enter the username header your proxy sets on every request.</small></div>
 <p>Everyone your proxy admits gets administrator access unless you restrict it below.</p>
 <details {{'open' if proxy_restricted}}><summary>Advanced access restrictions</summary>
 <label>Allowed usernames · optional<input name="PROXY_USERS" value="{{proxy.PROXY_USERS}}"></label>
@@ -82,14 +82,14 @@ updateMode();
 <div><h2>Matching and automation</h2><p>Automatic requests use your chosen providers, approved titles and limits. Cleanup only removes verified Replay files after their last airing, the grace period and two complete scans at least an hour apart.</p></div>
 <form method="post" action="./operation">
 <input type="hidden" name="csrf" value="{{session.csrf}}">
-<label>Match guide listings against<select name="match"><option value="files">Mounted library files</option><option value="silo" {{'disabled' if not silo_ready}} {{'selected' if match=='silo'}}>Silo API</option></select></label>
-{% if not silo_ready %}<p><a href="./providers#silo">Connect Silo</a> with its server URL and API key to enable API matching.</p>{% endif %}
+<div class="field-help"><label>Match guide listings against<select name="match"><option value="files">Mounted library files</option><option value="silo" {{'disabled' if not silo_ready}} {{'selected' if match=='silo'}}>Silo API</option></select></label>
+{% if not silo_ready %}<p><a href="./providers#silo">Connect Silo</a> with its server URL and API key to enable API matching.</p>{% endif %}</div>
 <label>Automatic requests<select name="AUTO_REQUEST"><option value="false">Off · manual requests only</option><option value="true" {{'selected' if auto}}>On · submit approved requests</option></select></label>
-<label>Automatic cleanup<select name="AUTO_CLEANUP">
+<div class="field-help"><label>Automatic cleanup<select name="AUTO_CLEANUP">
 <option value="false">Off · dry run</option>
 {% if dedicated or cleanup=='true' %}<option value="true" {{'selected' if cleanup=='true'}}>Dedicated instances only</option>{% endif %}
 {% if shared or cleanup=='verified' %}<option value="verified" {{'selected' if cleanup=='verified'}}>On · include verified shared library files</option>{% endif %}
 </select></label>
-<small>Review “Would remove” in <a href="./requests#history">Acquisition history</a>. Shared cleanup requires matching search and import records. Choose Keep forever to protect a file. Deletion through Sonarr or Radarr can be permanent.</small>
+<small>Review “Would remove” in <a href="./requests#history">Acquisition history</a>. Shared cleanup requires matching search and import records. Choose Keep forever to protect a file. Deletion through Sonarr or Radarr can be permanent.</small></div>
 <p><button>Save matching and automation</button></p>
 </form></section>
