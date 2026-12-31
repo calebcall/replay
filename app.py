@@ -152,12 +152,8 @@ def refresh():
                     failures += 1
             managed = {}
             progress.stage("Finding substitutes")
-            pool = (
-                catalog_pool.load(
-                    result, rules, fill_gaps=cfg["timing"] in ("bonus", "daily")
-                )
-                if files
-                else ()
+            pool = catalog_pool.load(
+                result, rules, fill_gaps=cfg["timing"] in ("bonus", "daily")
             )
 
             active_hours = cfg["hours"]
@@ -166,7 +162,12 @@ def refresh():
             library = silo if files else None
             if (
                 not files
-                and cfg["timing"] in ("daily", "bonus")
+                and (
+                    cfg["timing"] in ("daily", "bonus")
+                    or any(
+                        rules.get(k, broadcast.DEFAULT_RULE) != "off" for k in result
+                    )
+                )
                 and all(Path("/media", d).is_dir() for d in ("Movies", "TVShows"))
             ):
                 library = Library(Path("/media"), slots)
@@ -175,16 +176,15 @@ def refresh():
             def select_alternates(imports):
                 nonlocal timeline
                 managed.update((item["id"], item) for item in imports)
-                if files:
-                    schedule_alternates(
-                        result,
-                        silo,
-                        rules,
-                        snapshot,
-                        int(time.time()),
-                        pool,
-                        managed.values(),
-                    )
+                schedule_alternates(
+                    result,
+                    library,
+                    rules,
+                    snapshot,
+                    int(time.time()),
+                    pool,
+                    managed.values(),
+                )
                 timeline = blocks.schedule(
                     result,
                     library,
@@ -311,7 +311,6 @@ def home():
             (j["label"], j["season"], j["episode"]): j
             for j in report.get("proposals", [])
         },
-        files=connections.get("MATCH_MODE", "files") == "files",
         error=problem,
         notice=notice,
         needs_channels=bool(connections.get("XMLTV")) and not cfg["channels"],

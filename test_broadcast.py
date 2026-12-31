@@ -55,6 +55,29 @@ class BroadcastTests(TestCase):
         self.assertEqual(probe.call_count, 2)
         self.assertEqual(slots[0]["alternate"]["reason"], "Shared genre · Sitcom")
 
+    @patch("broadcast.runtime", return_value=1350)
+    def test_silo_request_states_without_a_filename_index(self, probe):
+        for status in (
+            "Requested",
+            "Active request",
+            "Proposed",
+            "Check mount",
+            "Unmatched",
+        ):
+            with self.subTest(status=status):
+                missing = slot(status=status)
+                other = slot(path="available", title="Alternative")
+                channels = {"a": {"slots": [missing]}, "b": {"slots": [other]}}
+                schedule_alternates(channels, None, {"a": "off"})
+                self.assertNotIn("alternate", missing)
+                schedule_alternates(channels, None, {})
+                self.assertEqual(missing["status"], status)
+                self.assertIsNone(missing["path"])
+                self.assertEqual(
+                    playback(missing)["path"],
+                    None if status in ("Check mount", "Unmatched") else "available",
+                )
+
     def test_runtime_and_season(self):
         items = [slot(path=str(i), season=i) for i in range(1, 4)]
 

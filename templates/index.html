@@ -68,6 +68,6 @@ data-number="{% if s.season %}S{{s.season}} E{{s.episode}}{% elif s.year %}{{s.y
 </main>
 <dialog id="links"><button class="close" aria-label="Close">×</button><h2>Connect to Silo</h2><p>Use these URLs for your Live TV playlist and guide.</p>
 {% for label,url in [('M3U playlist','channels.m3u'),('XMLTV guide','guide.xml')] %}<label>{{label}}<input readonly onclick="this.select()" value="{{base}}/{{url}}"></label>{% endfor %}</dialog>
-<script>const csrf={{session.csrf|tojson}}, serverNow={{now}}, editable={{(admin and files)|tojson}};
+<script>const csrf={{session.csrf|tojson}}, serverNow={{now}}, editable={{admin|tojson}};
 {% include 'title-match.js' %}
 {% include 'guide.js' %}</script></body></html>

@@ -167,6 +167,78 @@ class FeedTests(TestCase):
         ):
             app.refresh()
 
+    def test_silo_daily_substitutes_and_fills_before_resync(self):
+        from test_broadcast import slot
+
+        connections.current.update(MATCH_MODE="silo", AUTO_REQUEST="false")
+        client = signed_in()
+        self.enterContext(
+            patch.multiple(
+                app,
+                snapshot={},
+                catalog={},
+                updated=0,
+                problem="",
+                notice="",
+                DATA=self.root,
+            )
+        )
+        resync = datetime.fromtimestamp(self.now + 7200, UTC).strftime("%H:%M")
+        with closing(manager.connect()) as db:
+            manager.save(
+                db,
+                "config",
+                dict(
+                    manager.DEFAULT, channels=["a"], timing="daily", resync_time=resync
+                ),
+            )
+        # Only the first listing is an identified episode. The second needs a fill-in.
+        missing = slot(self.now)
+        unknown = slot(self.now + 1800, kind=None, status="Unmatched")
+        channel = {"name": "FXX", "slots": [missing, unknown]}
+        pool = []
+        for n in (1, 2):
+            path = self.root / f"{n}.mkv"
+            path.write_bytes(b"clip")
+            pool.append(
+                slot(
+                    path=str(path),
+                    title="Other",
+                    episode=n,
+                    measured=1350,
+                    genres={"comedy"},
+                    root=self.root,
+                    size=4,
+                )
+            )
+
+        def resolve(item):
+            if item["kind"]:
+                item.update(status="Proposed", tmdb=42)
+
+        with (
+            patch.object(feed, "load", return_value=({"a": channel}, {"a": "FXX"})),
+            patch.object(app.Silo, "resolve", side_effect=resolve),
+            patch.object(app.catalog_pool, "load", return_value=pool) as load,
+            patch.object(broadcast, "runtime", return_value=1350),
+            patch.object(app.title_lookup, "scan"),
+        ):
+            self.refresh()
+        self.assertFalse(app.problem)
+        load.assert_called_once()
+        self.assertTrue(load.call_args.kwargs["fill_gaps"])
+        played = app.snapshot["a"]["slots"]
+        self.assertEqual(played[0]["alternate"]["title"], "Other")
+        self.assertTrue(played[1]["fill"])
+        self.assertLess(played[-1]["end"] - played[-1]["start"], 900)
+        self.assertIn(b"editable=true", client.get("/").data)
+        self.assertIn(b"<title>Other</title>", client.get("/guide.xml").data)
+        with closing(manager.connect()) as db:
+            proposals = manager.load(db, "report", {})["proposals"]
+        self.assertEqual([p["title"] for p in proposals], ["Missing"])
+        self.assertEqual(missing["status"], "Proposed")
+        self.assertIsNone(missing["path"])
+
     def test_restart_during_rate_limit(self):
         integrations.restore()
         connections.current["XMLTV"] = self.source

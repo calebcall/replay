@@ -177,6 +177,11 @@ def add_managed_episodes(episodes, managed, wanted=None):
             known.add(key)
 
 
+# Silo distinguishes missing files by request state. Preserve that state for
+# acquisition and only substitute for known misses, never ambiguous matches.
+MISSING = {"No file match", "Proposed", "Requested", "Active request"}
+
+
 def schedule_alternates(
     lineup, library, rules, previous_lineup=None, now=0, catalog=(), managed=()
 ):
@@ -195,10 +200,11 @@ def schedule_alternates(
         for key, ch in lineup.items()
         if rules.get(key) != "off"
         for s in ch["slots"]
-        if s["kind"] == "series" and s["status"] == "No file match"
+        if s["kind"] == "series" and s["status"] in MISSING
     }
     episodes = defaultdict(list)
-    for (name, season, episode), paths in sorted(library.files.items()):
+    files = library.files if library else {}
+    for (name, season, episode), paths in sorted(files.items()):
         if (
             name not in wanted
             or not episode
@@ -243,7 +249,7 @@ def schedule_alternates(
                 aired[last] = s["end"]
                 recent[previous] = s["end"]
                 continue
-            if s["status"] != "No file match":
+            if s["status"] not in MISSING:
                 continue
             candidates = []
             if s["kind"] == "series":

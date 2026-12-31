@@ -1,4 +1,4 @@
-"""Read-only candidates from the libraries mounted in file mode."""
+"""Read-only candidates from shared providers for either matching mode."""
 
 import logging
 from collections import Counter
