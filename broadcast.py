@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 from functools import lru_cache
+from pathlib import Path
 
 RATINGS = {
     "TVY": 0,
@@ -52,10 +53,47 @@ def rating(slot):
     return RATINGS.get(re.sub("[^A-Z0-9]", "", slot.get("rating", "").upper()))
 
 
-def smart_choice(slot, episodes, pool, blocked, last, durations, current, recent=None):
-    seconds = slot["end"] - slot["start"]
+def available(item):
+    path = Path(item["path"])
+    try:
+        return (
+            path.is_relative_to(item["root"])
+            and path.resolve(strict=True) == path
+            and path.is_file()
+            and path.stat().st_size == item["size"]
+            and os.access(path, os.R_OK)
+        )
+    except (OSError, RuntimeError):
+        return False
+
+
+def shared_genres(slot, item):
+    if item["kind"] != slot["kind"] or item["title"].lower().startswith("live:"):
+        return set()
+    source = set(slot.get("genres", []))
+    genres = set(item.get("genres", []))
+    shared = source & genres
+    # Sonarr groups sitcoms under comedy. Keep children's and animated shows
+    # out of live-action sitcom blocks unless the guide calls for them.
+    if "sitcom" in source:
+        if (
+            genres & {"animation", "children", "children's", "anime"} - source
+            or rating(item) == 1
+            or item.get("rating", "").replace("-", "").upper() == "TVY"
+        ):
+            return set()
+        if "comedy" in genres:
+            shared.add("comedy")
     limit = rating(slot)
-    genres = set(slot.get("genres", []))
+    if limit is not None and rating(item) not in range(limit + 1):
+        return set()
+    return shared
+
+
+def smart_choice(
+    slot, episodes, pool, blocked, last, durations, current, recent=None, aired=None
+):
+    seconds = slot["end"] - slot["start"]
     candidates = []
     for item in episodes:
         if item["season"]:
@@ -64,59 +102,67 @@ def smart_choice(slot, episodes, pool, blocked, last, durations, current, recent
                 (0 if same else 1, 0, 0, item, "Same season" if same else "Same series")
             )
     for item in pool:
-        shared = genres.intersection(item.get("genres", []))
-        if (
-            item["kind"] != slot["kind"]
-            or not shared
-            or item["title"].lower().startswith("live:")
-        ):
-            continue
-        if limit is not None and rating(item) not in range(limit + 1):
+        shared = shared_genres(slot, item)
+        if not shared:
             continue
         years = (
             abs(item["year"] - slot["year"]) if item["year"] and slot["year"] else 100
         )
+        prefix = "Library" if "root" in item else "Shared genre"
         candidates.append(
-            (
-                2,
-                -len(shared),
-                years,
-                item,
-                "Shared genre · " + sorted(shared)[0].title(),
-            )
+            (2, -len(shared), years, item, prefix + " · " + sorted(shared)[0].title())
         )
-    best = None
-    probes = 0
-    for tier, overlap, years, item, reason in sorted(
-        candidates, key=lambda c: (c[3]["path"] != current, *c[:3], c[3]["path"])
-    ):
+
+    def priority(candidate):
+        tier, overlap, years, item, _ = candidate
         path = item["path"]
-        if path in blocked or (best and tier > best[0][0]):
-            continue
-        if path not in durations:
-            if len(durations) >= 128 or probes >= 8:
-                continue
-            probes += 1
-            durations[path] = runtime(path)
-        length = durations[path]
-        if not seconds * 0.60 <= length <= seconds:
-            continue
-        rank = (
+        return (
+            path != current,
             tier,
-            overlap,
             (recent or {}).get(path, -1),
             item["title"] == last,
+            (aired or {}).get(item["title"], -1),
+            overlap,
             years // 5,
-            seconds - length,
             years,
             path,
         )
+
+    best = None
+    best_group = None
+    probes = 0
+    for candidate in sorted(candidates, key=priority):
+        tier, overlap, years, item, reason = candidate
+        path = item["path"]
+        order = priority(candidate)
+        group = order[:-2]
+        if best_group is not None and group > best_group:
+            break
+        if path in blocked:
+            continue
+        length = item.get("measured", 0)
+        if length and not seconds * 0.60 <= length <= seconds:
+            continue
+        if not length:
+            if "root" in item and not available(item):
+                continue
+            if path not in durations:
+                if len(durations) >= 128 or probes >= 8:
+                    continue
+                probes += 1
+                durations[path] = runtime(path)
+            length = durations[path]
+        if not seconds * 0.60 <= length <= seconds:
+            continue
+        rank = (seconds - length, years, path)
+        if best and rank >= best[0]:
+            continue
+        if item.get("measured") and not available(item):
+            continue
         choice = {k: item[k] for k in ("title", "season", "episode", "year", "path")}
         choice.update(reason=reason, runtime=length)
-        if path == current:
-            return choice
-        if best is None or rank < best[0]:
-            best = rank, choice
+        best_group = group
+        best = rank, choice
     return best and best[1]
 
 

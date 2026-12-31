@@ -102,7 +102,9 @@ def coverage(lineup, now, hours=48):
     return rows
 
 
-def schedule_alternates(lineup, library, rules, previous_lineup=None, now=0):
+def schedule_alternates(
+    lineup, library, rules, previous_lineup=None, now=0, catalog=()
+):
     """Attach playback-only alternatives. Never change the acquisition input."""
     durations = {}
     ready = [
@@ -111,6 +113,8 @@ def schedule_alternates(lineup, library, rules, previous_lineup=None, now=0):
         for s in ch["slots"]
         if s["path"] and s["status"] == "Ready"
     ]
+    paths = {s["path"] for s in ready}
+    ready.extend(item for item in catalog if item["path"] not in paths)
     wanted = {
         normalize(s["title"])
         for key, ch in lineup.items()
@@ -144,6 +148,7 @@ def schedule_alternates(lineup, library, rules, previous_lineup=None, now=0):
         pool = [s for s in ch["slots"] if s["path"] and s["status"] == "Ready"]
         previous = None
         last = None
+        aired = {}
         recent = {
             playback(s)["path"]: s["end"]
             for s in (previous_lineup or {}).get(key, {}).get("slots", [])
@@ -159,6 +164,7 @@ def schedule_alternates(lineup, library, rules, previous_lineup=None, now=0):
             if s["path"]:
                 previous = s["path"]
                 last = s["title"]
+                aired[last] = s["end"]
                 recent[previous] = s["end"]
                 continue
             if s["status"] != "No file match":
@@ -186,12 +192,21 @@ def schedule_alternates(lineup, library, rules, previous_lineup=None, now=0):
                     else None
                 )
                 choice = smart_choice(
-                    s, candidates, ready, blocked, last, durations, current, recent
+                    s,
+                    candidates,
+                    ready,
+                    blocked,
+                    last,
+                    durations,
+                    current,
+                    recent,
+                    aired,
                 )
                 if choice:
                     s["alternate"] = choice
                     recent[choice["path"]] = s["end"]
                     last = choice["title"]
+                    aired[last] = s["end"]
                 continue
             if not candidates and mode == "channel":
                 candidates = [

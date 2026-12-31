@@ -13,6 +13,7 @@ from flask import Flask, Response, abort, render_template
 from waitress import serve
 
 import broadcast
+import catalog_pool
 import controls
 import filler
 import manager
@@ -136,7 +137,14 @@ def refresh():
                 with closing(manager.connect()) as db:
                     manager.run(db, result, cfg, now, not failures)
                 if files:
-                    schedule_alternates(result, silo, rules, snapshot, now)
+                    schedule_alternates(
+                        result,
+                        silo,
+                        rules,
+                        snapshot,
+                        now,
+                        catalog_pool.load(result, rules),
+                    )
                 active_hours = cfg["hours"]
             else:
                 result = demo(now)
