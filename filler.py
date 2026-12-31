@@ -1,7 +1,7 @@
 """Intermissions for XMLTV channels. Filler never defines a schedule."""
 
 import manager
-from broadcast import runtime
+from broadcast import measure, runtime
 from library import VIDEO
 from lineup import DATA
 
@@ -46,6 +46,7 @@ def apply(channels, config):
         channel["clips"] = (
             [files[r] for r in refs if r in files] if mode == "clips" else []
         )
+        measure(channel["clips"])
         for path in channel["clips"]:
             if path not in lengths:
                 lengths[path] = runtime(path)

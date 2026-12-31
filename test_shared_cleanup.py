@@ -143,8 +143,15 @@ class SharedCleanup(TestCase):
     def job(self):
         return self.db.execute("SELECT * FROM jobs").fetchone()
 
-    def scan(self, t, slots=None, healthy=True):
-        manager.reconcile(self.db, slots or [], self.cfg, self.now + t, healthy)
+    def scan(self, t, slots=None, healthy=True, fetched=None):
+        manager.reconcile(
+            self.db,
+            slots or [],
+            self.cfg,
+            self.now + t,
+            healthy,
+            fetched=None if fetched is None else self.now + fetched,
+        )
 
     def missing_slot(self):
         return dict(
@@ -162,6 +169,16 @@ class SharedCleanup(TestCase):
         self.queue.append(dict(episodeId=10, trackedDownloadState="importBlocked"))
         self.scan(5000)
         self.scan(8600)
+        self.assertEqual(self.deletes, [("sonarr", "/episodefile/5")])
+
+    def test_reused_guide_cannot_confirm_deletion(self):
+        self.setup_job()
+        connections.current["AUTO_CLEANUP"] = "verified"
+        self.scan(5000, fetched=4990)
+        self.scan(9000, fetched=4990)
+        self.assertFalse(self.deletes)
+        self.assertEqual(self.job()["candidate"], self.now + 5000)
+        self.scan(9100, fetched=9090)
         self.assertEqual(self.deletes, [("sonarr", "/episodefile/5")])
 
     def test_unknown_queue_target_protects_files(self):

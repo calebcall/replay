@@ -6,7 +6,7 @@
 <body>
 {% set page='guide' %}{% include 'nav.html' %}
 <main class="live-guide">
-{% if error %}<p class="warn">Guide refresh failed ({{error}}). Showing the last available schedule.</p>{% elif needs_provider %}<p><a href="./providers#xmltv">Connect an XMLTV guide</a> to start adding channels.</p>{% elif needs_channels %}<p><a href="./settings#channels-section">Select guide channels</a> to start matching your listings.</p>{% elif not rows %}<p>Preparing the lineup… <a href="./">Reload</a></p>{% endif %}
+{% if error %}<p class="warn">Guide refresh failed ({{error}}). Showing the last available schedule.</p>{% elif notice %}<p class="warn">Could not download a new guide ({{notice}}). Using saved listings. Requests and cleanup are paused.</p>{% elif needs_provider %}<p><a href="./providers#xmltv">Connect an XMLTV guide</a> to start adding channels.</p>{% elif needs_channels %}<p><a href="./settings#channels-section">Select guide channels</a> to start matching your listings.</p>{% elif not rows %}<p id="preparing">Preparing the lineup… <a href="./">Reload</a></p>{% endif %}
 {% macro star() %}<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l3 6.5 7 1-5 5 1.2 7L12 18l-6.2 3.5 1.2-7-5-5 7-1z"/></svg>{% endmacro %}
 <div class="live-title row">
 <div><h1>Live</h1><div class="stamp"><strong id="date"></strong> · {{rows|length}} channels <span id="zone"></span></div></div>

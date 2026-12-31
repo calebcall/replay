@@ -7,6 +7,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import broadcast
+import progress
 from library import add_managed_episodes, normalize, playback
 
 
@@ -88,7 +89,16 @@ def candidates(library, managed):
 
 
 def daily_pack(
-    group, pool, reserved, length, cursor, recent, boundary, bonus_length, following
+    group,
+    pool,
+    reserved,
+    length,
+    cursor,
+    recent,
+    boundary,
+    bonus_length,
+    following,
+    warm,
 ):
     """Spend earned time without displacing later playable listings."""
     lengths = [length(playback(s)["path"]) if playback(s)["path"] else 0 for s in group]
@@ -143,7 +153,10 @@ def daily_pack(
                             show["title"],
                         )
                     )
-            for *_, season, episode, path, title in sorted(options)[:16]:
+            choices = sorted(options)[:16]
+            for number, (*_, season, episode, path, title) in enumerate(choices):
+                if number % broadcast.PROBES == 0:
+                    warm(c[-2] for c in choices[number : number + broadcast.PROBES])
                 duration = bonus_length(path)
                 if not duration or cursor + duration > limit:
                     continue
@@ -170,7 +183,7 @@ def daily_pack(
         yield idle(cursor, boundary)
 
 
-def pack(group, pool, reserved, length, bonus, cursor):
+def pack(group, pool, reserved, length, bonus, cursor, warm):
     boundary = group[-1]["end"]
     # Reserve enough time for all later scheduled files, including longer cuts.
     lengths = [length(playback(s)["path"]) for s in group]
@@ -205,13 +218,10 @@ def pack(group, pool, reserved, length, bonus, cursor):
             )
 
         # Bound NAS probes for very long series and gaps shorter than a normal episode.
-        checked = 0
-        for season, episode, path in sorted(options, key=rank):
-            if path in reserved:
-                continue
-            if checked >= 8:
-                break
-            checked += 1
+        choices = [c for c in sorted(options, key=rank) if c[2] not in reserved][:8]
+        for number, (season, episode, path) in enumerate(choices):
+            if number % broadcast.PROBES == 0:
+                warm(c[2] for c in choices[number : number + broadcast.PROBES])
             try:
                 if Path(path).resolve(strict=True) != Path(path):
                     continue
@@ -258,15 +268,32 @@ def schedule(source, library, cfg, previous, now, managed=()):
 
     checked = set()
 
-    def bonus_length(path):
+    def direct(path):
         if path not in checked:
             try:
                 if Path(path).resolve(strict=True) != Path(path):
-                    return 0
+                    return False
             except (OSError, RuntimeError):
-                return 0
+                return False
             checked.add(path)
-        return length(path)
+        return True
+
+    def bonus_length(path):
+        return length(path) if direct(path) else 0
+
+    def warm(paths):
+        broadcast.measure(p for p in paths if p not in durations and direct(p))
+
+    broadcast.measure(
+        (
+            playback(s)["path"]
+            for channel in source.values()
+            for s in channel["slots"]
+            if playback(s)["path"]
+        ),
+        lambda done, total: progress.stage("Reading video lengths", done, total),
+    )
+    progress.stage("Building the schedule")
 
     result = {}
     for key, channel in source.items():
@@ -371,6 +398,7 @@ def schedule(source, library, cfg, previous, now, managed=()):
                     boundary,
                     bonus_length,
                     following,
+                    warm,
                 ):
                     if s.get("idle"):
                         s["consumed"] = (
@@ -382,7 +410,7 @@ def schedule(source, library, cfg, previous, now, managed=()):
                 out.extend(dict(s) for s in group)
                 continue
             for s in pack(
-                group, pool, reserved, length, mode in ("bonus", "daily"), start
+                group, pool, reserved, length, mode in ("bonus", "daily"), start, warm
             ):
                 out.append(dict(s, block_end=group[-1]["end"], timing=mode))
     return result

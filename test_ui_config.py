@@ -59,7 +59,8 @@ class ConfigTests(TestCase):
         client = signed_in()
         source = self.root / "new.xml"
         source.write_text(
-            '<tv><channel id="new"><display-name>New</display-name></channel></tv>'
+            '<tv><channel id="new"><display-name>New</display-name></channel>'
+            '<programme channel="new" start="20200101000000 +0000" stop="20200101010000 +0000"/></tv>'
         )
         connections.current["XMLTV"] = str(source)
         connections.snapshot()

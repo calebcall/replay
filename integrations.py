@@ -17,10 +17,10 @@ from flask import abort, flash, jsonify, redirect, render_template, request
 from urllib3.exceptions import HTTPError as StreamError
 
 import connections
+import feed
 import manager
 import migration
 import providers
-from lineup import parse, read_feed
 
 NAMES = {
     "sonarr": "Sonarr",
@@ -181,12 +181,10 @@ def private_guide(url):
 
 
 def guide_report(source, selected=()):
+    # Saving after a test, and the refresh that follows, reuse this download.
+    feed.ensure(source, feed.RECHECK)
     now = int(time.time())
-    stats = {}
-    catalog = {}
-    schedule = parse(read_feed(source), now, None, 48, stats=stats, catalog=catalog)
-    if not stats["total"] or not stats.get("programs"):
-        raise ValueError("Missing channels or programs")
+    schedule, catalog, stats = feed.survey(source, now)
     full = sum(
         manager.complete({key: ch}, {"channels": [key], "hours": 48}, now)
         for key, ch in schedule.items()
@@ -531,11 +529,9 @@ def register(app, wake):
                 message = "Check the address, credentials and provider selections."
                 if name == "xmltv":
                     message = "Could not read the XMLTV guide. Check the URL, file format and refresh interval."
-                    if (
-                        isinstance(exc, requests.HTTPError)
-                        and exc.response.status_code == 429
-                    ):
-                        message = "The XMLTV server is rate limiting requests (HTTP 429). Wait before retrying."
+                    if isinstance(exc, feed.RateLimited):
+                        minutes = max(1, round((exc.retry - time.time()) / 60))
+                        message = f"The XMLTV server is rate limiting requests (HTTP 429). Replay can try again in {minutes} minute{'s' * (minutes != 1)}."
                     if str(exc) == "guide too large":
                         message = "The uncompressed XMLTV guide exceeds 512 MiB."
                 if str(exc) == "Tracked titles require migration":

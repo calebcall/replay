@@ -20,6 +20,7 @@ import title_lookup
 from lineup import Silo
 
 wake = threading.Event()
+force = threading.Event()
 
 
 def register(app):
@@ -189,6 +190,7 @@ def register(app):
                         }
                     )
                 if "refresh" in request.form:
+                    force.set()
                     wake.set()
                     flash("Guide and import refresh queued.")
                     return redirect(back, 303)

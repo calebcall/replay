@@ -32,7 +32,13 @@ Configure the XMLTV URL and refresh interval in **Settings → Connections**. Pu
 
 **Test connection** checks the next 48 hours. It counts channels with usable listings, channels with continuous coverage and listings with recognizable episode numbers or movie categories. A feed with complete schedules can still lack the metadata Replay needs for matching. These counts do not check your media library. Select channels in Settings.
 
-When a proposed XMLTV source lacks selected channel IDs, **Test connection** lists them. **Save** asks for confirmation before switching. Replay keeps the selection so you can replace missing IDs under **Settings → Channels**. Saving can reuse a successful check of the same address and selection for five minutes. The guide refresh still downloads the schedule. If a provider rate limits a refresh, Requests shows the responding host and HTTP 429. Preview and playback share the four-encoder limit.
+When a proposed XMLTV source lacks selected channel IDs, **Test connection** lists them. **Save** asks for confirmation before switching. Replay keeps the selection so you can replace missing IDs under **Settings → Channels**. Saving, and the refresh that follows, reuse a successful download of the same address for five minutes.
+
+Replay saves the parsed listings locally. Restarts, channel changes and playback settings reuse them until the refresh interval has passed. **Refresh guide and imports** downloads again if the saved copy is more than five minutes old. Local files are checked for changes on every refresh. If a download fails, Replay keeps building the guide from saved listings and pauses requests and cleanup until a download succeeds. After HTTP 429, Replay waits for the time the provider asks for, or an hour if none is given, before contacting it again. If your provider limits downloads, increase the refresh interval.
+
+Replay also saves measured file lengths and reads a file again only after its size or modification time changes. Pages show build progress while a guide refresh is running.
+
+ Preview and playback share the four-encoder limit.
 
 ## Playback timing
 
@@ -58,7 +64,7 @@ In file mode, choose **Smart** on a station to try the same season first, then o
 
 Candidates must share a program type and genre. XMLTV sitcoms can also use Sonarr comedies, filtering out animation and children’s programming for live-action slots. It favors genre overlap, episodes aired least recently, similar years and a close runtime. When the scheduled US rating is recognized, cross-show picks need a recognized rating at or below it. Same-show episodes from filenames lack ratings, so this feature cannot enforce parental controls.
 
-Each smart pick must run for 60–100% of its slot. Replay uses measured file runtimes from Sonarr or Radarr where available. It checks the mounted path and file size before selection. Missing measurements use FFprobe, cached by path, size and modification time. Files outside the configured roots, symlinks, specials and combined episode files are excluded from the expanded pool. It checks up to eight new candidates per slot and 128 per refresh. An unknown duration disqualifies a file. A two-hour gap protects against repeats on the station, including upcoming exact matches. Recent history is held in memory and resets on restart. If no candidate qualifies, the station uses its break setting.
+Each smart pick must run for 60–100% of its slot. Replay uses measured file runtimes from Sonarr or Radarr where available. It checks the mounted path and file size before selection. Missing measurements use FFprobe, saved by path, size and modification time. Files outside the configured roots, symlinks, specials and combined episode files are excluded from the expanded pool. It checks up to eight new candidates per slot and 128 per refresh. An unknown duration disqualifies a file. A two-hour gap protects against repeats on the station, including upcoming exact matches. Recent history is held in memory and resets on restart. If no candidate qualifies, the station uses its break setting.
 
 Choose **Station name** for a corner label or **Station name and Now / Next** for a six-second banner when playback starts or viewers tune in. The banner uses what actually plays and only names the next program when the adjacent slot has playable media. Preview a program in the guide to check the graphics.
 
@@ -109,7 +115,7 @@ Select **Clean up unused media** before saving to skip that grace period for dow
 
 Dry run shows **Would remove** with the file path in Requests → Acquisitions. Pin a file with **Keep forever**. The dedicated-only setting never authorizes shared deletion. To include shared Sonarr and Radarr instances, select **On · include verified shared library files**. Check the provider recycle bin before enabling deletion. Replay removes individual episode or movie files through the provider and leaves the title in place.
 
-An airing or scheduled substitute extends retention. Replay checks the grace period, complete channel coverage and two eligible scans at least an hour apart. Changing settings or pinning resets confirmation. File identity, path, size, provider ownership and monitoring must still match. Multi-episode files are protected.
+An airing or scheduled substitute extends retention. Replay checks the grace period, complete channel coverage and two eligible scans at least an hour apart. Changing settings or pinning resets confirmation. The second scan must use a guide downloaded after the first, so a longer refresh interval can delay deletion. File identity, path, size, provider ownership and monitoring must still match. Multi-episode files are protected.
 
 Shared files additionally require the recorded provider identity, original path and unchanged tags, a matching completed search command, an initial grab during that command and exactly one successful import. The import must match the successful grab’s download ID and the tracked file’s path and provider file ID. Sonarr queue entries for other identified episodes do not block cleanup. An entry for the same episode, an unclear queue target, a queued Radarr movie, missing history, ambiguous retries or a changed file prevents deletion. This includes one-time requests without a saved override. Earlier shared downloads without recorded search evidence remain protected. Use Keep forever for personal copies because Replay cannot see watchlists or other users’ intentions.
 
@@ -175,7 +181,7 @@ Enter a username header for individual preferences or username restrictions. Onc
 
 To switch back, choose Local account and verify the existing local credentials or create the account if one does not exist. This does not change the external proxy. Settings apply without a restart.
 
-Use a single replica. Back up the entire state volume, including /app/data/replay.db and connections.key. The database and key together can decrypt credentials. Missing channels, gaps, failed refreshes and truncated schedules block cleanup.
+Use a single replica. Back up the entire state volume, including /app/data/replay.db and connections.key. The database and key together can decrypt credentials. guide.db and runtimes.db hold rebuildable listings and file lengths and do not need a backup. Missing channels, gaps, failed refreshes and truncated schedules block cleanup.
 
 ### Upgrading an existing installation
 

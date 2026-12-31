@@ -171,7 +171,7 @@ class ProviderTests(TestCase):
                 self.post(provider=provider, key="secret", profile="2").status_code, 200
             )
         self.assertEqual(self.get.call_args.kwargs["headers"]["X-Profile-Id"], "2")
-        with patch.object(integrations, "read_feed", side_effect=ValueError):
+        with patch.object(integrations.feed, "read_feed", side_effect=ValueError):
             self.assertEqual(
                 self.post(provider="xmltv", action="save", interval=60).status_code, 400
             )

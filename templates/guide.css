@@ -1349,3 +1349,5 @@ button[aria-busy="true"]::after {
 .activity-pages form {display:flex;gap:8px;align-items:center}
 .activity-pages label input {display:inline-block;width:68px;margin:0;padding:7px}
 .activity-pages button,.activity-pages a.action {padding:7px 10px}
+#build-status {margin:0 0 20px;color:var(--quiet);font-size:13px;font-variant-numeric:tabular-nums}
+#build-status a {color:var(--ink);text-decoration:underline;text-underline-offset:3px}

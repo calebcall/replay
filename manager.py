@@ -425,6 +425,7 @@ def reconcile(
     pending_only=False,
     protected=(),
     select_alternates=None,
+    fetched=None,
 ):
     verified = resolve_imports(db, slots, now, pending_only)
     # Select before checking retention so even an otherwise expired file is
@@ -535,7 +536,13 @@ def reconcile(
             enabled = cleanup_enabled(job["provider"])
             if providers.is_shared(job["provider"]):
                 providers.verify_shared_file(job, db, f)
-            if not enabled or not job["candidate"] or now - job["candidate"] < 3600:
+            # A saved guide can serve several scans. Confirm with a newer download.
+            if (
+                not enabled
+                or not job["candidate"]
+                or now - job["candidate"] < 3600
+                or (fetched is not None and fetched <= job["candidate"])
+            ):
                 update_job(
                     db, jid, reason="Would remove", candidate=job["candidate"] or now
                 )
@@ -591,6 +598,8 @@ def run(
     defer_requests=False,
     previous=None,
     select_alternates=None,
+    fetched=None,
+    problem="",
 ):
     slots = [s for ch in result.values() for s in ch["slots"]]
     healthy = valid and complete(result, cfg, now)
@@ -625,6 +634,7 @@ def run(
         healthy,
         protected=protected,
         select_alternates=select_alternates,
+        fetched=fetched,
     )
     if connections.stale() or settings(db) != cfg:
         return
@@ -672,6 +682,7 @@ def run(
             "channel_error": channel_error,
             "channels": list(result),
             "providers": providers.provider_status(cfg),
+            "problem": problem,
         },
     )
     if not valid or not cfg["channels"]:

@@ -165,6 +165,7 @@ async function loadCatalog() {
   if (picker.open) browse();
 }
 loadCatalog();
+addEventListener('guide-updated', loadCatalog);
 {% if configured('silo') %}
 (async()=>{
  try{

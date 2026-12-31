@@ -12,3 +12,6 @@
 {% if local_auth %}<form class="identity" method="post" action="./logout"><input type="hidden" name="csrf" value="{{session.csrf}}"><a href="./account" title="Change password">{{g.user}}</a><button>Sign out</button></form>{% endif %}
 </header>
 {% include 'feedback.html' %}
+<p id="build-status" role="status" hidden></p>
+<script>const guidePage = {{(page=='guide')|tojson}};
+{% include 'progress.js' %}</script>

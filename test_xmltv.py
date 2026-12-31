@@ -9,6 +9,7 @@ from xml.etree.ElementTree import fromstring
 
 import integrations
 import lineup
+import manager
 
 GUIDE = b"""<tv><channel id="A/B"><display-name>First</display-name></channel>
 <programme channel="A/B" start="20260101000000 +0000" stop="20260101003008 +0000">
@@ -21,6 +22,7 @@ class GuideTests(TestCase):
     def setUp(self):
         self.now = lineup.stamp("20260101000000 +0000")
         self.path = Path(self.enterContext(TemporaryDirectory())) / "guide.xml"
+        self.enterContext(patch.object(manager, "DATA", self.path.parent))
         self.enterContext(
             patch.object(integrations.time, "time", return_value=self.now)
         )

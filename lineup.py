@@ -102,88 +102,80 @@ def identify(p):
     return "", 0, 0
 
 
-def parse(root, now, channels, hours=48, *, catalog=None, stats=None):
+def station(p):
+    """Return a usable channel ID with its name and logo."""
+    key = p.get("id", "")
+    if not re.fullmatch(r"[\w.:()+&/ -]+", key) or key != key.strip():
+        return None
+    icon = p.find("icon")
+    logo = icon.get("src", "") if icon is not None else ""
+    return key, dict(
+        logo=re.sub("^http:", "https:", logo)
+        if logo.startswith(("http://", "https://"))
+        else "",
+        name=" ".join(p.findtext("display-name", key).split()) or key,
+    )
+
+
+def listing(p, now, until):
+    """Return a schedule slot, or None outside the requested window."""
+    try:
+        start, end = stamp(p.get("start", "")), stamp(p.get("stop", ""))
+    except (ValueError, IndexError):
+        return None
+    if end <= max(now, start) or start > until:
+        return None
+    kind, season, episode = identify(p)
+    year = p.findtext("date", "")[:4]
+    return dict(
+        start=start,
+        end=end,
+        title=p.findtext("title", "").strip(),
+        description=p.findtext("desc", "").strip()[:900],
+        subtitle=p.findtext("sub-title", "").strip()[:160],
+        genres=sorted(
+            {(c.text or "").strip().casefold() for c in p.findall("category")}
+            - {
+                "",
+                "series",
+                "movie",
+                "movies",
+                "film",
+                "tv",
+                "show",
+                "entertainment",
+            }
+        ),
+        rating=p.findtext("rating/value", "").strip(),
+        kind=kind,
+        season=season,
+        episode=episode,
+        year=int(year) if year.isdigit() else 0,
+        status="Unmatched",
+        path=None,
+    )
+
+
+def parse(root, now, channels, hours=48):
     schedule = {}
     listings = {}
-    declared = set()
     for p in root:
         if p.tag == "channel":
-            key = p.get("id", "")
-            declared.add(key)
-            if not re.fullmatch(r"[\w.:()+&/ -]+", key) or key != key.strip():
-                continue
-            name = " ".join(p.findtext("display-name", key).split()) or key
-            if catalog is not None:
-                catalog[key] = name
-            if channels is not None and key not in channels:
-                continue
-            icon = p.find("icon")
-            logo = icon.get("src", "") if icon is not None else ""
-            schedule[key] = dict(
-                logo=re.sub("^http:", "https:", logo)
-                if logo.startswith(("http://", "https://"))
-                else "",
-                name=name,
-            )
-            continue
-        if p.tag != "programme":
-            continue
-        if stats is not None:
-            stats["programs"] = stats.get("programs", 0) + 1
-        key = p.get("channel")
-        if channels is not None and key not in channels:
-            continue
-        try:
-            start, end = stamp(p.get("start", "")), stamp(p.get("stop", ""))
-        except (ValueError, IndexError):
-            continue
-        if end <= max(now, start) or start > now + hours * 3600:
-            continue
-        kind, season, episode = identify(p)
-        slots = listings.setdefault(key, [])
-        if stats is not None:
-            slots.append(
-                dict(
-                    start=start,
-                    end=end,
-                    kind=kind,
-                    title=bool(p.findtext("title", "").strip()),
-                )
-            )
-            continue
-        year = p.findtext("date", "")[:4]
-        slots.append(
-            dict(
-                start=start,
-                end=end,
-                title=p.findtext("title", "").strip(),
-                description=p.findtext("desc", "").strip()[:900],
-                subtitle=p.findtext("sub-title", "").strip()[:160],
-                genres=sorted(
-                    {(c.text or "").strip().casefold() for c in p.findall("category")}
-                    - {
-                        "",
-                        "series",
-                        "movie",
-                        "movies",
-                        "film",
-                        "tv",
-                        "show",
-                        "entertainment",
-                    }
-                ),
-                rating=p.findtext("rating/value", "").strip(),
-                kind=kind,
-                season=season,
-                episode=episode,
-                year=int(year) if year.isdigit() else 0,
-                status="Unmatched",
-                path=None,
-            )
-        )
+            found = station(p)
+            if found and found[0] in channels:
+                schedule[found[0]] = found[1]
+        elif p.tag == "programme" and p.get("channel") in channels:
+            slot = listing(p, now, now + hours * 3600)
+            if slot:
+                listings.setdefault(p.get("channel"), []).append(slot)
+    return arrange(schedule, listings)
+
+
+def arrange(schedule, listings, stats=None):
+    """Order listings and trim minor overlaps. Count conflicts when given stats."""
     result = {}
     if stats is not None:
-        stats.update(total=len(declared), conflicts=0, adjusted=0)
+        stats.update(conflicts=0, adjusted=0)
     for key, ch in schedule.items():
         slots = listings.get(key)
         if not slots:

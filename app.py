@@ -1,12 +1,12 @@
 import logging
 import re
+import sqlite3
 import subprocess
 import threading
 import time
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 
 import requests
@@ -19,13 +19,15 @@ import broadcast
 import catalog_pool
 import connections
 import controls
+import feed
 import filler
 import integrations
 import manager
 import preferences
+import progress
 import title_lookup
 from library import Library, coverage, playback, schedule_alternates
-from lineup import DATA, Silo, channel_path, env, parse, read_feed
+from lineup import DATA, Silo, channel_path, env
 
 app = Flask(__name__)
 access.register(app)
@@ -36,6 +38,7 @@ active_hours = 48
 base = env.get("BASE_URL", "http://127.0.0.1:8787").rstrip("/")
 snapshot = {}
 problem = ""
+notice = ""
 updated = 0
 catalog = {}
 capacity = threading.BoundedSemaphore(4)
@@ -46,30 +49,54 @@ def xmltime(t):
 
 
 def refresh():
-    global snapshot, problem, updated, active_hours, catalog
+    global snapshot, problem, notice, updated, active_hours, catalog
     DATA.mkdir(exist_ok=True, parents=True)
     while True:
         connections.snapshot()
         source = connections.get("XMLTV", "")
         if not source:
             snapshot, catalog, updated, problem = {}, {}, int(time.time()), ""
+            notice = ""
+            try:
+                feed.clear()
+            except (OSError, sqlite3.Error):
+                logging.warning("Could not remove saved listings")
+            progress.stop()
             controls.wake.wait()
             controls.wake.clear()
             continue
-        interval = 1800
+        interval = delay = 1800
+        progress.start()
         try:
-            now = int(time.time())
             with closing(manager.connect()) as db:
                 cfg = manager.settings(db)
                 rules = manager.load(db, "alternates", {})
                 interval = manager.load(db, "refresh_seconds", interval)
-            available = {}
-            result = parse(
-                read_feed(source),
-                now,
-                set(cfg["channels"]),
-                cfg["hours"],
-                catalog=available,
+            delay = interval
+            forced = controls.force.is_set()
+            controls.force.clear()
+            progress.stage("Downloading the guide")
+            failure = None
+            try:
+                fetched = feed.ensure(
+                    source, min(interval, feed.RECHECK) if forced else interval
+                )
+                delay = fetched + interval - int(time.time())
+            except Exception as exc:
+                fetched = feed.fetched(source)
+                if isinstance(exc, feed.RateLimited):
+                    delay = exc.retry - int(time.time())
+                if not fetched:
+                    raise
+                failure = exc
+            delay = max(60, delay)
+            warning = feed.problem(failure) if failure else ""
+            if warning:
+                logging.error("Guide download failed: %s", warning)
+            progress.stage("Loading listings")
+            now = int(time.time())
+            result, available = feed.load(
+                source, now, set(cfg["channels"]), cfg["hours"]
             )
             if connections.stale():
                 continue
@@ -99,12 +126,14 @@ def refresh():
                             request_channels=[],
                         ),
                     )
-                snapshot, updated, problem = {}, now, ""
-                controls.wake.wait(interval)
+                snapshot, updated, problem, notice = {}, now, "", warning
+                progress.stop()
+                controls.wake.wait(delay)
                 controls.wake.clear()
                 continue
             if not result:
-                raise ValueError("No valid upcoming slots")
+                raise failure or ValueError("No valid upcoming slots")
+            progress.stage("Matching your library")
             slots = [s for ch in result.values() for s in ch["slots"]]
             files = connections.get("MATCH_MODE", "files") == "files"
             silo = Library(Path("/media"), slots) if files else Silo()
@@ -162,14 +191,18 @@ def refresh():
                     result,
                     cfg,
                     now,
-                    not failures,
+                    not failures and not failure,
                     defer_requests=True,
                     previous=snapshot,
                     select_alternates=select_alternates,
+                    fetched=fetched,
+                    problem=warning,
                 )
             if timeline is None:
                 continue
             snapshot, updated, problem = timeline, int(time.time()), ""
+            notice = warning
+            progress.stop()
             if proposals:
                 try:
                     with closing(manager.connect()) as db:
@@ -179,14 +212,7 @@ def refresh():
                 except Exception:
                     logging.exception("Could not process Replay requests")
         except Exception as exc:
-            problem = type(exc).__name__
-            if isinstance(exc, requests.HTTPError):
-                host = urlsplit(exc.response.url or "").hostname or "provider"
-                problem = f"{host} returned HTTP {exc.response.status_code}"
-                if exc.response.status_code == 429:
-                    problem += " (rate limited)"
-            if isinstance(exc, KeyError):
-                problem += " " + str(exc)[:50]
+            problem = feed.problem(exc)
             logging.error("Refresh failed: %s", problem)
             try:
                 with closing(manager.connect()) as db:
@@ -205,7 +231,8 @@ def refresh():
                     )
             except Exception:
                 logging.error("Cannot update scan status")
-        deadline = time.monotonic() + interval
+        progress.stop()
+        deadline = time.monotonic() + delay
         while not controls.wake.wait(min(60, max(0, deadline - time.monotonic()))):
             if time.monotonic() >= deadline:
                 break
@@ -271,6 +298,7 @@ def home():
         },
         files=connections.get("MATCH_MODE", "files") == "files",
         error=problem,
+        notice=notice,
         needs_channels=bool(connections.get("XMLTV")) and not cfg["channels"],
         needs_provider=not connections.get("XMLTV"),
         base=base,
@@ -340,6 +368,21 @@ def report():
         "error": problem,
         "channels": coverage(snapshot, updated, active_hours),
     }, 200 if lineup_ready(snapshot) else 503
+
+
+@app.get("/status.json")
+def status():
+    return (
+        dict(
+            progress.current,
+            building=progress.building or controls.wake.is_set(),
+            updated=updated,
+            channels=len(snapshot),
+            error=problem or notice,
+        ),
+        200,
+        {"Cache-Control": "no-store"},
+    )
 
 
 @app.get("/channels.m3u")

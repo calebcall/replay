@@ -97,7 +97,7 @@ Replay has successfully read schedules and recognized episode or movie metadata 
 
 1. Open **Settings → Channels → Add channels**. Browse or search by station name or XMLTV ID.
 2. Check the stations you want, choose **Add selected**, then **Save channels**.
-3. Open **TV guide**. Select a matched listing to preview it. The first refresh can take several minutes while Replay measures file runtimes.
+3. Open **TV guide**. Select a matched listing to preview it. The first refresh can take several minutes while Replay measures file runtimes. The page shows its progress and updates when the guide is ready.
 
 ![Choosing Cinema channels from the XMLTV guide](docs/images/channels.png)
 

@@ -3,8 +3,10 @@
 import os
 import re
 import subprocess
-from functools import lru_cache
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+
+import runtimes
 
 RATINGS = {
     "TVY": 0,
@@ -21,17 +23,38 @@ RATINGS = {
     "NC17": 5,
 }
 
+# Keep load on network shares modest.
+PROBES = 4
+
 
 def runtime(path):
     try:
         stat = os.stat(path)
-        return _duration(path, stat.st_mtime_ns, stat.st_size)
+        known = runtimes.get(path, stat.st_mtime_ns, stat.st_size)
+        if known is not None:
+            return known
+        value = _duration(path)
+        runtimes.save(path, stat.st_mtime_ns, stat.st_size, value)
+        return value
     except (OSError, ValueError, subprocess.SubprocessError):
         return 0
 
 
-@lru_cache(maxsize=1024)
-def _duration(path, modified, size):
+def measure(paths, progress=None):
+    """Read several runtimes at once. Later lookups use the saved values."""
+    paths = list(dict.fromkeys(paths))
+    if not paths:
+        return
+    if progress:
+        progress(0, len(paths))
+    with ThreadPoolExecutor(PROBES) as pool:
+        tasks = [pool.submit(runtime, path) for path in paths]
+        for done, _ in enumerate(as_completed(tasks), 1):
+            if progress:
+                progress(done, len(paths))
+
+
+def _duration(path):
     value = subprocess.check_output(
         [
             "ffprobe",
@@ -43,7 +66,8 @@ def _duration(path, modified, size):
             "default=nw=1:nk=1",
             path,
         ],
-        timeout=5,
+        # Parallel reads can take longer on a busy network share.
+        timeout=15,
         stderr=subprocess.DEVNULL,
     )
     return float(value)
