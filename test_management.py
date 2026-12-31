@@ -4,6 +4,8 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
+import requests
+
 import app
 import connections
 import manager as m
@@ -54,6 +56,74 @@ class Management(TestCase):
             path=None,
         )
         self.result = {"a": {"slots": [self.slot]}}
+
+    def test_preview_channels_stay_in_report_only(self):
+        self.cfg.update(channels=["a", "b"], request_channels=["b"])
+        m.save(self.db, "config", self.cfg)
+        self.result["b"] = {"slots": [dict(self.slot, start=self.now + 60)]}
+        self.result["a"]["slots"].append(dict(self.slot, episode=6))
+        with patch.object(providers, "submit", return_value=10) as submit:
+            jobs = m.run(self.db, self.result, self.cfg, self.now)
+        self.assertEqual(
+            [(j["episode"], j["start"]) for j in jobs], [(5, self.now + 60)]
+        )
+        submit.assert_called_once()
+        report = m.load(self.db, "report", {})
+        self.assertEqual(len(report["proposals"]), 2)
+        self.assertEqual(report["request_channels"], ["b"])
+
+    def test_follow_enabled_silo_playlist(self):
+        self.cfg.update(silo_source="replay", request_channels=[])
+        m.save(self.db, "config", self.cfg)
+        sources = {"items": [dict(kind="playlist", enabled=True, id="replay")]}
+
+        def page(guide_id, enabled=True, present=True, more=False):
+            return dict(
+                items=[
+                    dict(name="a", guide_id=guide_id, present=present, enabled=enabled)
+                ],
+                page=dict(has_more=more, next_cursor="second"),
+            )
+
+        with (
+            patch.dict(connections.current, SILO_URL="http://silo", SILO_KEY="test"),
+            patch("request_channels.Silo.get") as get,
+            patch.object(providers, "submit", return_value=10) as submit,
+        ):
+            for response in (
+                [sources, page("a", enabled=False)],
+                [sources, page("a", present=False)],
+                [sources, page("A")],
+                [sources, page("a", more=True), requests.Timeout()],
+                [dict(items=[])],
+            ):
+                get.side_effect = response
+                self.assertEqual(m.run(self.db, self.result, self.cfg, self.now), [])
+                submit.assert_not_called()
+            get.side_effect = [sources, page("b", more=True), page("a")]
+            m.run(self.db, self.result, self.cfg, self.now)
+            get.assert_called_with(
+                "/admin/tv/sources/replay/channels", limit=1000, cursor="second"
+            )
+            submit.assert_called_once()
+
+    def test_channel_addition_is_preview_without_a_key(self):
+        http = signed_in()
+        form = dict(
+            self.cfg,
+            csrf=token(http),
+            channels="a,b",
+            mapping="{}",
+            series="off",
+            movie="off",
+            silo_source="",
+            request_channel="a",
+        )
+        self.assertEqual(http.post("/manage", data=form).status_code, 303)
+        self.assertEqual(m.settings(self.db)["request_channels"], ["a"])
+        form.pop("request_channel")
+        self.assertEqual(http.post("/manage", data=form).status_code, 303)
+        self.assertEqual(m.settings(self.db)["request_channels"], [])
 
     def test_grouping(self):
         slots = [self.slot, dict(self.slot, episode=7), self.slot]

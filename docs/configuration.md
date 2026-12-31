@@ -66,6 +66,15 @@ Choose **Station name** for a corner label or **Station name and Now / Next** fo
 
 Open Requests at `/requests` or Settings at `/settings`. The initial deployment has both providers off, request submission off and cleanup in dry run. The missing-media preview groups unfilled, identifiable slots by movie or season, or by episode for Sonarr. It is a planning estimate. Missing file matches can reflect naming differences. Smart playback can read configured library catalogs independently of requests.
 
+### Automatic requests by channel
+
+Go to **Settings → Automatic requests by channel**. Both modes keep every guide channel in the M3U and XMLTV feeds and allow one-time requests.
+
+- **Choose in Replay** requires no Silo key. Check the stations that can trigger downloads. New stations start unchecked. Existing installations keep their previously selected lineup eligible on upgrade.
+- **Silo** follows one playlist. Save a Silo connection under Providers with access to read the TV admin source and channel lists. A refresh-only key cannot read those lists. Select the playlist that imports Replay’s M3U and save. In Silo, set new channels to start disabled if you want to preview them first.
+
+On each Replay guide refresh, only present, enabled channels in the enabled playlist qualify. Replay matches exact guide IDs, even if you rename a channel. If Silo is unavailable or the list is incomplete, automatic requests pause. Refresh Silo’s playlist after adding channels, then refresh Replay to pick up changes immediately. Disabling a channel stops new automatic requests on the next refresh and leaves existing downloads and retention rules alone.
+
 ### Provider setup
 
 Choose TV and movie providers independently. Open Providers to test and save connections. Replay refreshes root folders and quality profiles when you open Providers and keeps the last known options in SQLite for each configured Sonarr and Radarr server. Use Test connection for a new address or API key. Save checks both selections against the live server. Saved connections persist across restarts. Removing a connection disconnects that provider. Set each server URL without the API suffix. Verify mappings, profiles, guide coverage and the daily limit before enabling automatic requests. Set **Requests per UTC day** to **0** for no daily limit (the default). A positive limit counts each attempted submission once across all channels. Turn off **Automatic requests** to pause automatic submissions. The tracked storage limit still applies. Uncertain writes stay in Review and do not retry automatically.

@@ -13,12 +13,32 @@ import filler
 import integrations
 import manager
 import providers
+import request_channels
 import title_lookup
+from lineup import Silo
 
 wake = threading.Event()
 
 
 def register(app):
+    @app.get("/silo-playlists.json")
+    def silo_playlists():
+        if not integrations.configured("silo"):
+            abort(400)
+        try:
+            return (
+                {
+                    "items": [
+                        {"id": key, "name": row["name"], "enabled": row["enabled"]}
+                        for key, row in request_channels.playlists(Silo()).items()
+                    ]
+                },
+                200,
+                {"Cache-Control": "no-store"},
+            )
+        except request_channels.ERRORS:
+            abort(502)
+
     @app.post("/match")
     def match_title():
         with closing(manager.connect()) as db:
@@ -227,6 +247,24 @@ def register(app):
                                     400,
                                     f"Connect {integrations.NAMES[name]} under Providers before choosing it for requests.",
                                 )
+                        source = request.form.get(
+                            "silo_source", cfg.get("silo_source", "")
+                        )
+                        if (
+                            source
+                            and source != cfg.get("silo_source")
+                            and not integrations.configured("silo")
+                        ):
+                            abort(400, "Connect Silo before choosing a playlist.")
+                        new["silo_source"] = source
+                        selected = (
+                            request.form.getlist("request_channel")
+                            if "silo_source" in request.form
+                            else cfg.get("request_channels", cfg["channels"])
+                        )
+                        new["request_channels"] = sorted(
+                            set(new["channels"]).intersection(selected)
+                        )
                         expedite = request.form.get("clean_removed") == "1"
                         if expedite and request.form.get(
                             "original_channels"

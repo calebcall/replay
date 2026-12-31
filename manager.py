@@ -10,6 +10,7 @@ import requests
 
 import connections
 import providers
+import request_channels
 import title_lookup
 from lineup import DATA
 
@@ -622,7 +623,13 @@ def run(
             for key, ch in result.items()
         },
     )
+    eligible, channel_error = request_channels.selection(cfg)
+    if connections.stale() or settings(db) != cfg:
+        return
     proposals = plan(slots, cfg)
+    automatic_jobs = plan(
+        [s for key, ch in result.items() if key in eligible for s in ch["slots"]], cfg
+    )
     save(
         db,
         "report",
@@ -632,6 +639,9 @@ def run(
             "selection": cfg["channels"],
             "updated": now,
             "proposals": proposals,
+            "request_channels": sorted(eligible),
+            "silo_source": cfg.get("silo_source", ""),
+            "channel_error": channel_error,
             "channels": list(result),
             "providers": providers.provider_status(cfg),
         },
@@ -639,8 +649,8 @@ def run(
     if not valid or not cfg["channels"]:
         return
     if not defer_requests:
-        automatic(db, cfg, now, proposals)
-    return proposals
+        automatic(db, cfg, now, automatic_jobs)
+    return automatic_jobs
 
 
 def automatic(db, cfg, now, proposals):

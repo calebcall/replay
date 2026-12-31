@@ -121,6 +121,8 @@ Connect Sonarr, Radarr, Seerr or Silo under **Providers**, then choose TV and mo
 
 Sonarr and Radarr choose the folders and filenames for new titles. Replay records ownership in its own database without adding a Replay tag or naming prefix. Stopping Replay leaves those titles usable in your library.
 
+New channels start in preview in **Settings → Automatic requests by channel**. Check the channels you want to download for, or choose your Replay playlist in Silo to follow its enabled channels. Manual selection works without a Silo API key.
+
 Automatic requests start off. **Zero means no daily limit.** Set a positive cap before enabling automation if you want to limit the initial queue. Cleanup starts in dry run.
 
 [Configuration guide](docs/configuration.md) · [Playback timing](docs/configuration.md#playback-timing) · [Request providers](docs/configuration.md#provider-setup) · [Retention](docs/configuration.md#retention) · [Proxy sign-in](docs/configuration.md#reverse-proxy-sign-in)
