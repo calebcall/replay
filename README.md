@@ -36,7 +36,7 @@ Until setup is complete, restrict access to the intended administrator. The firs
 
 ### Reverse proxy sign-in
 
-In **Settings → Authentication** choose **Authentik via trusted proxy** or **Custom trusted proxy**. First configure your proxy to authenticate and authorize administrators, strip incoming identity headers and supply its own. Restrict direct access to the backend. Enter only controlled peer addresses, CIDRs or DNS names and the header your proxy supplies, such as X-Forwarded-User or X-Authentik-Username. The proxy address and username header are required. For Authentik, choose **Use Authentik headers** when offered. Group headers and the separator are only required when restricting access by group. Replay checks the direct peer and the actual identity headers before switching. Everyone admitted has administrator privileges. Optional username and group lists further restrict access. If both are configured, both checks must pass.
+In **Settings → Authentication**, choose **Local account** or **Trusted proxy**. For proxy sign-in, configure the proxy to authenticate administrators and replace incoming identity headers. Restrict direct access to the backend. Enter the trusted proxy address and the username header it sends. Replay verifies both on the current request before switching. Everyone admitted has administrator privileges. You can restrict access by username, group, or both. Only group restrictions require a group header and separator. If both lists are configured, the user must match both.
 
 To switch back, choose Local account and verify the existing local credentials or create the account if one does not exist. This does not change the external proxy. Settings apply without a restart.
 

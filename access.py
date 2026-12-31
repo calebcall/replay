@@ -23,11 +23,6 @@ import integrations
 import manager
 
 PUBLIC = {"static", "live", "playlist", "guide"}
-AUTHENTIK = {
-    "PROXY_USER_HEADER": "X-Authentik-Username",
-    "PROXY_GROUP_HEADER": "X-Authentik-Groups",
-    "PROXY_GROUP_SEPARATOR": "|",
-}
 failures = deque()
 lock = threading.Lock()
 
@@ -210,9 +205,6 @@ def register(app):
     def identity():
         return dict(
             local_auth=mode() == "local",
-            identity_header=identity_header(),
-            authentik_mode=mode() == "proxy"
-            and all(connections.get(k) == v for k, v in AUTHENTIK.items()),
             proxy_restricted=bool(items("PROXY_USERS") or items("PROXY_GROUPS")),
             proxy={k: connections.get(k, "") for k in integrations.AUTH_FIELDS},
         )
@@ -225,9 +217,9 @@ def register(app):
             for k in integrations.AUTH_FIELDS
             if k != "AUTH_MODE"
         }
-        if target == "authentik":
-            target = "proxy"
-            values.update(AUTHENTIK)
+        if target == "local":
+            # Keep saved proxy details inactive for a later verified switch.
+            values = {k: connections.get(k, "") for k in integrations.AUTH_FIELDS}
         values["AUTH_MODE"] = target
         if target not in ("local", "proxy"):
             abort(400)

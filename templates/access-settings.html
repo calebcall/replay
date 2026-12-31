@@ -5,23 +5,21 @@
 <input type="hidden" name="csrf" value="{{session.csrf}}">
 <label>Sign-in method<select name="mode" id="auth-mode">
 <option value="local">Local account</option>
-<option value="authentik" {{'selected' if authentik_mode}}>Authentik via trusted proxy</option>
-<option value="proxy" {{'selected' if not local_auth and not authentik_mode}}>Custom trusted proxy</option>
+<option value="proxy" {{'selected' if not local_auth}}>Trusted proxy</option>
 </select></label>
 <div id="proxy-settings">
 <label>Trusted proxy address · required<input name="TRUSTED_PROXIES" value="{{proxy.TRUSTED_PROXIES}}" placeholder="Proxy hostname or IP address" required></label>
 <small>Enter the proxy that connects directly to Replay. It must authenticate users and replace incoming identity headers.</small>
-<div id="custom-headers">
-<label>Username header · required<input name="PROXY_USER_HEADER" value="{{proxy.PROXY_USER_HEADER}}" placeholder="e.g. X-Forwarded-User" required></label>
-</div>
+<label>Username header · required<input name="PROXY_USER_HEADER" value="{{proxy.PROXY_USER_HEADER}}" placeholder="Header name" required></label>
+<small>Use the header your proxy sets for the authenticated username.</small>
 <p>Everyone your proxy admits gets administrator access unless you restrict it below.</p>
 <details {{'open' if proxy_restricted}}><summary>Advanced access restrictions</summary>
 <label>Allowed usernames · optional<input name="PROXY_USERS" value="{{proxy.PROXY_USERS}}"></label>
 <label>Allowed groups · optional<input name="PROXY_GROUPS" value="{{proxy.PROXY_GROUPS}}"></label>
 <small>Separate entries with commas. If both lists are set, the user must match both.</small>
 <div class="fields" id="group-fields">
-<label>Group header · required for groups<input name="PROXY_GROUP_HEADER" value="{{proxy.PROXY_GROUP_HEADER or 'X-Forwarded-Groups'}}"></label>
-<label>Group separator · required for groups<input name="PROXY_GROUP_SEPARATOR" value="{{proxy.PROXY_GROUP_SEPARATOR or ','}}"></label>
+<label>Group header · required for groups<input name="PROXY_GROUP_HEADER" value="{{proxy.PROXY_GROUP_HEADER}}"></label>
+<label>Group separator · required for groups<input name="PROXY_GROUP_SEPARATOR" value="{{proxy.PROXY_GROUP_SEPARATOR}}"></label>
 </div></details></div>
 <div id="local-settings">
 {% if local_auth %}<a href="./account">Change password</a>{% else %}
@@ -36,9 +34,9 @@
 const authMode=document.getElementById("auth-mode");
 const authForm=authMode.form;
 function updateMode(){
- const local=authMode.value==="local", custom=authMode.value==="proxy";
- const groups=custom && !!authForm.elements.PROXY_GROUPS.value.trim();
- for(const [id,hidden] of [["proxy-settings",local],["local-settings",!local],["custom-headers",!custom],["group-fields",!groups]]){
+ const local=authMode.value==="local";
+ const groups=!local && !!authForm.elements.PROXY_GROUPS.value.trim();
+ for(const [id,hidden] of [["proxy-settings",local],["local-settings",!local],["group-fields",!groups]]){
   const section=document.getElementById(id);
   section.hidden=hidden;
   section.querySelectorAll("input").forEach(input=>{

@@ -173,11 +173,13 @@ class ConfigTests(TestCase):
     def test_proxy_verification_feedback(self):
         integrations.restore()
         client = signed_in()
-        headers = {"Accept": "application/json", "X-Authentik-Username": "alex"}
-        self.assertIn(
-            b"Authentik via trusted proxy",
-            client.get("/settings", headers=headers).data,
-        )
+        headers = {"Accept": "application/json", "Remote-Principal": "alex"}
+        page = client.get("/settings", headers=headers).data
+        methods = page.split(b'id="auth-mode">')[1].split(b"</select>")[0]
+        self.assertEqual(methods.count(b"<option"), 2)
+        self.assertIn(b">Local account</option>", methods)
+        self.assertIn(b">Trusted proxy</option>", methods)
+        self.assertIn(b'name="PROXY_USER_HEADER" value=""', page)
         form = dict(
             csrf=token(client),
             mode="proxy",
@@ -188,11 +190,11 @@ class ConfigTests(TestCase):
         self.assertEqual(result.status_code, 403)
         self.assertIn("X-Forwarded-User", result.json["message"])
         self.assertEqual(access.mode(), "local")
-        form.update(PROXY_USER_HEADER="X-Authentik-Username", PROXY_GROUPS="admins")
+        form.update(PROXY_USER_HEADER="Remote-Principal", PROXY_GROUPS="admins")
         self.assertEqual(
             client.post("/authentication", data=form, headers=headers).status_code, 400
         )
-        form = dict(csrf=token(client), mode="authentik", TRUSTED_PROXIES="127.0.0.1")
+        form.update(PROXY_GROUPS="")
         self.assertEqual(
             client.post(
                 "/authentication", data=form, headers={"Accept": "application/json"}
@@ -204,10 +206,10 @@ class ConfigTests(TestCase):
         )
         self.assertEqual(access.mode(), "proxy")
         integrations.restore()
-        self.assertEqual(connections.get("PROXY_USER_HEADER"), "X-Authentik-Username")
+        self.assertEqual(connections.get("PROXY_USER_HEADER"), "Remote-Principal")
         self.assertEqual(client.get("/settings").status_code, 403)
         self.assertIn(
-            b'value="authentik" selected', client.get("/settings", headers=headers).data
+            b'value="proxy" selected', client.get("/settings", headers=headers).data
         )
 
     def test_verified_switch(self):
@@ -241,6 +243,9 @@ class ConfigTests(TestCase):
             client.post("/authentication", data=form, headers=headers).status_code, 303
         )
         integrations.restore()
+        self.assertEqual(access.mode(), "local")
+        self.assertEqual(connections.get("PROXY_USER_HEADER"), "Remote-User")
+        self.assertEqual(connections.get("PROXY_GROUP_SEPARATOR"), "|")
         self.assertEqual(client.get("/settings").status_code, 200)
         self.assertEqual(
             app.app.test_client().get("/settings", headers=headers).status_code, 303
