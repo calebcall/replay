@@ -150,6 +150,23 @@ Use a single replica. Back up the entire state volume, including /app/data/repla
 
 On the first start against an existing database, Replay backs it up as before-ui.sqlite and imports the previous application environment once. Keep the old container environment for that first start. If using the updated sample Compose file with an older .env, temporarily supply the old file using `env_file` on the replay service for the migration. Verify the startup summary and the settings in Replay, then remove the old application variables. Existing saved selections take precedence. Fresh installations ignore legacy application variables.
 
+## Tested XMLTV providers
+
+These results cover the feeds tested on December 31, 2026. **Compatible** means Replay loaded the guide and recognized episode numbers or movie categories in at least some listings. Coverage varies by channel, region, and subscription. Matching a particular program also depends on your library.
+
+| Provider | Feed tested | Result | What to expect |
+| --- | --- | --- | --- |
+| Schedules Direct | Personal seven-day XMLTV feed (`.xml.gz`) | Compatible | Use the XMLTV URL from your account. Replay recognized episode numbers on unrestricted stations. Keep the URL private because it contains your access token. |
+| EPGShare | [US2](https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz) | Compatible | Verified with a running Replay lineup, including guide generation and playback scheduling. |
+| EPGShare | [Germany DE1](https://epgshare01.online/epgshare01/epg_ripper_DE1.xml.gz) | Compatible | Replay recognized numbering such as `S1 E2/6`. An episode number alone, such as `E2`, does not establish the season. |
+| NZXMLTV | New Zealand Freeview, fixed channel IDs ([XML](https://nzxmltv.com/freeview/guide-static.xml) or [gzip](https://nzxmltv.com/freeview/guide-static.xml.gz)) | Compatible | Both formats produced the same guide. |
+| Australian Freeview via i.mjh.nz | [Sydney](https://i.mjh.nz/au/Sydney/epg.xml.gz) | Partially compatible | Replay resolved minor overlaps. Three channels still had conflicting listings that would block a refresh if selected. |
+| EPG.pw | [United States](https://epg.pw/xmltv/epg_US.xml.gz) and [Canada](https://epg.pw/xmltv/epg_CA.xml.gz) | Guide import only | Both feeds loaded, but Replay found no usable episode numbers or movie categories in the 48-hour test window. |
+
+**Schedules Direct trial limitation.** The tested trial provided three days of listings for up to 100 stations. Other stations returned `Membership Required` in place of program titles. Replay counts these placeholders toward time coverage, so check actual titles on your chosen stations even if **Test connection** reports full coverage.
+
+For other XMLTV feeds, open **Providers → XMLTV → Test connection**. Check both the 48-hour coverage and the number of listings with recognized metadata before switching providers. Channel IDs can differ between services, so review your selections in **Settings → Guide channels** after switching.
+
 ## Compatibility and testing
 
 - Supports XMLTV timestamps with numeric offsets or UTC, explicit stop times, `xmltv_ns`, `onscreen` or `SxxExx` episode numbers (including `S1 E2/6`), and movies tagged Movie, Movies or Film. Missing or invalid times are skipped. Replay trims the earlier listing to the next start for overlaps up to 60 seconds. Duplicate starts, nested listings and larger overlaps on selected channels block refresh. Channel IDs accept letters, digits, underscores, dots, colons, parentheses, plus signs, dashes, internal spaces, ampersands and slashes. Replay streams plain and gzip-compressed XML with a 512 MiB limit after decompression. Unmapped search requires a unique exact match on a single results page and movie year. Check numbering for remakes, specials and alternate episode orders.

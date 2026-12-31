@@ -85,6 +85,8 @@ Open your `BASE_URL` in a browser and create an administrator account with a pas
 
 ### 4. Connect your program guide
 
+Replay has successfully read schedules and recognized episode or movie metadata from **Schedules Direct**, **EPGShare**, **NZXMLTV**, and **Australian Freeview**. See [tested XMLTV providers](docs/configuration.md#tested-xmltv-providers) for the exact feeds, trial restrictions, and limitations of EPG.pw.
+
 1. Open **Providers → XMLTV**.
 2. Enter your guide provider’s HTTP or HTTPS URL. For a local file, place it in the `config/` folder beside `compose.yaml` and enter `/app/config/guide.xml` or `/app/config/guide.xml.gz`.
 3. Select **Test connection**. Check the 48-hour coverage and the number of listings with usable episode or movie metadata, then select **Save**. The default refresh interval is 1,800 seconds (30 minutes).
