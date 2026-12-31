@@ -150,8 +150,6 @@ def refresh():
                             raise
                         s["status"] = f"Silo {e.response.status_code}"
                         failures += 1
-                with closing(manager.connect()) as db:
-                    manager.run(db, result, cfg, now, not failures)
                 if files:
                     schedule_alternates(
                         result,
@@ -161,6 +159,8 @@ def refresh():
                         now,
                         catalog_pool.load(result, rules),
                     )
+                with closing(manager.connect()) as db:
+                    manager.run(db, result, cfg, now, not failures)
                 active_hours = cfg["hours"]
             else:
                 result = demo(now)

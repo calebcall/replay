@@ -40,12 +40,16 @@ authMode.onchange=updateMode;
 updateMode();
 </script>
 <section class="setting" id="operation">
-<div><h2>Matching and automation</h2><p>Automatic requests use your chosen providers, approved titles and limits. Cleanup only applies to eligible Replay files on dedicated instances.</p></div>
+<div><h2>Matching and automation</h2><p>Automatic requests use your chosen providers, approved titles and limits. Cleanup only removes verified Replay files after their last airing, the grace period and two complete scans at least an hour apart.</p></div>
 <form method="post" action="./operation">
 <input type="hidden" name="csrf" value="{{session.csrf}}">
 <label>Match guide listings against<select name="match"><option value="files">Mounted library files</option><option value="silo" {{'selected' if match=='silo'}}>Silo API</option></select></label>
 <label>Automatic requests<select name="AUTO_REQUEST"><option value="false">Off · manual requests only</option><option value="true" {{'selected' if auto}}>On · submit approved requests</option></select></label>
-<label>Automatic cleanup<select name="AUTO_CLEANUP"><option value="false">Off · dry run</option><option value="true" {{'selected' if cleanup}} {{'disabled' if not dedicated}}>On · delete eligible files</option></select></label>
-{% if not dedicated %}<small>Deletion is blocked on shared libraries.</small>{% endif %}
+<label>Automatic cleanup<select name="AUTO_CLEANUP">
+<option value="false">Off · dry run</option>
+{% if dedicated or cleanup=='true' %}<option value="true" {{'selected' if cleanup=='true'}}>Dedicated instances only</option>{% endif %}
+{% if shared or cleanup=='verified' %}<option value="verified" {{'selected' if cleanup=='verified'}}>On · include verified shared library files</option>{% endif %}
+</select></label>
+<small>Review “Would remove” in <a href="./requests#history">Acquisition history</a>. Shared cleanup requires matching search and import records. Choose Keep forever to protect a file. Deletion through Sonarr or Radarr can be permanent.</small>
 <p><button>Save matching and automation</button></p>
 </form></section>

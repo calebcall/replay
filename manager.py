@@ -47,6 +47,8 @@ def connect():
       label TEXT,title TEXT,kind TEXT,season INTEGER,episode INTEGER,year INTEGER,state TEXT,created INTEGER,
       last_end INTEGER,remote TEXT,pinned INTEGER DEFAULT 0,file_id INTEGER,path TEXT,size INTEGER DEFAULT 0,
       identity TEXT,reason TEXT DEFAULT '',candidate INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS searches(job INTEGER PRIMARY KEY,once_only INTEGER NOT NULL,
+        target INTEGER,started REAL,ended REAL);
     CREATE UNIQUE INDEX IF NOT EXISTS active_key ON jobs(key) WHERE state!='Removed';
     """)
     return db
@@ -208,7 +210,14 @@ def reconcile(db, slots, cfg, now, healthy, pending_only=False):
                     or (s["season"] == job["season"] and s["episode"] == job["episode"])
                 )
             ]
-            last = max([job["last_end"]] + [s["end"] for s in relevant])
+            uses = [
+                s
+                for s in slots
+                if job["path"]
+                and job["path"]
+                in (s.get("path"), (s.get("alternate") or {}).get("path"))
+            ]
+            last = max([job["last_end"]] + [s["end"] for s in relevant + uses])
             update_job(db, jid, last_end=last)
             f = providers.inspect_file(job, db)
             if not f:
@@ -236,21 +245,24 @@ def reconcile(db, slots, cfg, now, healthy, pending_only=False):
                     s.update(path=f["path"], status="Managed")
             if pending_only:
                 continue
+            once = db.execute(
+                "SELECT once_only FROM searches WHERE job=?", (jid,)
+            ).fetchone()
+            approved = (
+                cfg["mapping"]
+                .get(job["label"], {})
+                .get("tvdb" if job["provider"] == "sonarr" else "tmdb")
+            )
             reason = ""
             if job["pinned"]:
                 reason = "Keep forever"
-            elif providers.is_shared(job["provider"]):
-                reason = "Shared instance · deletion blocked"
-            elif relevant:
+            elif relevant or uses:
                 reason = "Scheduled"
             elif not healthy:
                 reason = "Guide incomplete"
-            elif (
-                cfg[job["kind"]] != job["provider"]
-                or cfg["mapping"]
-                .get(job["label"], {})
-                .get("tvdb" if job["provider"] == "sonarr" else "tmdb")
-                != job["external"]
+            elif cfg[job["kind"]] != job["provider"] or (
+                approved != job["external"]
+                and not (once and once["once_only"] and approved is None)
             ):
                 reason = "Configuration changed"
             elif now < last + cfg["grace"] * 3600 or job["state"] in (
@@ -261,11 +273,13 @@ def reconcile(db, slots, cfg, now, healthy, pending_only=False):
             if reason:
                 update_job(db, jid, reason=reason, candidate=0)
                 continue
-            if (
-                connections.get("AUTO_CLEANUP") != "true"
-                or not job["candidate"]
-                or now - job["candidate"] < 3600
-            ):
+            mode = connections.get("AUTO_CLEANUP")
+            if providers.is_shared(job["provider"]):
+                providers.verify_shared_file(job, db, f)
+                enabled = mode == "verified"
+            else:
+                enabled = mode in ("true", "verified")
+            if not enabled or not job["candidate"] or now - job["candidate"] < 3600:
                 update_job(
                     db, jid, reason="Would remove", candidate=job["candidate"] or now
                 )
@@ -275,14 +289,17 @@ def reconcile(db, slots, cfg, now, healthy, pending_only=False):
                 raise providers.Hold("File changed")
             db.execute("BEGIN IMMEDIATE")
             if (
-                db.execute("SELECT pinned FROM jobs WHERE id=?", (jid,)).fetchone()[0]
+                not db.execute(
+                    "SELECT 1 FROM jobs WHERE id=? AND pinned=0 AND state='Managed' AND candidate=? AND last_end=? AND identity=? AND file_id=?",
+                    (jid, job["candidate"], last, job["identity"], job["file_id"]),
+                ).fetchone()
                 or connections.stale()
                 or settings(db) != cfg
             ):
                 db.rollback()
                 continue
             update_job(db, jid, state="Review", reason="Verify removal")
-            providers.api(job["provider"], "DELETE", f["route"])
+            providers.remove_verified_file(job, db, f)
             update_job(db, jid, state="Removed", reason="Expired", size=0, path=None)
         except providers.DownloadFailed as exc:
             update_job(db, jid, state="Failed", reason=str(exc), candidate=0)
@@ -397,7 +414,11 @@ def request_once(db, key, tid):
             and (tv or hits[0].get("year") == j["year"]),
             "Provider title does not match the guide",
         )
-    j.update(external=tid, quality=cfg[j["kind"] + "_quality"])
+    j.update(
+        once_only=not bool(j["external"]),
+        external=tid,
+        quality=cfg[j["kind"] + "_quality"],
+    )
     db.execute("BEGIN IMMEDIATE")
     submit_proposals(db, cfg, now, [j])
     if db.in_transaction:
@@ -451,6 +472,11 @@ def submit_proposals(db, cfg, now, proposals):
             f"INSERT INTO jobs({cols},state,created) VALUES(?,?,?,?,?,?,?,?,?,?,'Review',?)",
             (*[j[k] for k in cols.split(",")], now),
         )
+        if j["provider"] in ("sonarr", "radarr"):
+            db.execute(
+                "INSERT INTO searches(job,once_only) VALUES(?,?)",
+                (cur.lastrowid, bool(j.get("once_only"))),
+            )
         db.commit()
         try:
             remote = providers.submit(dict(j, episode=j["source_episode"]), db)

@@ -165,3 +165,23 @@ class ConfigTests(TestCase):
         form.update(AUTO_REQUEST="false")
         self.assertEqual(c.post("/operation", data=form).status_code, 303)
         self.assertEqual(connections.get("AUTO_REQUEST"), "false")
+
+    def test_shared_cleanup_requires_explicit_opt_in(self):
+        integrations.restore()
+        c = signed_in("secret")
+        data = dict(
+            csrf=token(c), match="files", AUTO_REQUEST="false", AUTO_CLEANUP="verified"
+        )
+        self.assertEqual(c.post("/operation", data=data).status_code, 400)
+        connections.current["SONARR_SHARED"] = "true"
+        self.assertEqual(
+            c.post("/operation", data=dict(data, AUTO_CLEANUP="true")).status_code, 400
+        )
+        self.assertEqual(c.post("/operation", data=data).status_code, 303)
+        integrations.restore()
+        self.assertEqual(connections.get("AUTO_CLEANUP"), "verified")
+        self.assertIn(b'value="verified" selected', c.get("/settings").data)
+        self.assertEqual(
+            c.post("/operation", data=dict(data, AUTO_CLEANUP="false")).status_code, 303
+        )
+        self.assertEqual(connections.get("AUTO_CLEANUP"), "false")

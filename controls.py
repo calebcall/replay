@@ -150,5 +150,6 @@ def register(app):
                 ),
                 used=sum(j["size"] for j in jobs),
                 auto=connections.get("AUTO_REQUEST") == "true",
-                cleanup=connections.get("AUTO_CLEANUP") == "true",
+                shared=any(providers.is_shared(p) for p in ("sonarr", "radarr")),
+                cleanup=connections.get("AUTO_CLEANUP", "false"),
             )

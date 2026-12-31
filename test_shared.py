@@ -51,7 +51,7 @@ class SharedProviders(TestCase):
                 self.assertEqual(api.call_count, 1)
                 self.assertEqual(api.call_args.args[1], "GET")
 
-    def test_delete_always_blocked(self):
+    def test_generic_delete_blocked(self):
         with (
             patch.dict(
                 connections.current,

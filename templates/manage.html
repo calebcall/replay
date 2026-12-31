@@ -5,7 +5,7 @@
 <body>{% include 'nav.html' %}
 <main class="admin">
 <div class="heading"><div><h1>{{page|capitalize}}</h1>
-<small>Automatic requests {{'on' if auto else 'off'}} · Cleanup {{'enabled' if cleanup else 'dry run'}}</small></div>
+<small>Automatic requests {{'on' if auto else 'off'}} · Cleanup {{'includes shared files' if cleanup=='verified' else 'dedicated only' if cleanup=='true' else 'dry run'}}</small></div>
 {% if page=="settings" and local_auth %}<a class="action" href="./account">Change password</a>{% endif %}
 {% if page=='requests' %}<a class="action" href="./providers">Configure providers</a>{% endif %}</div>
 {% if saved %}<p><b>Saved.</b> Refreshing the guide. Reload to see the latest results.</p>{% endif %}
@@ -19,7 +19,7 @@
 {% if not report.healthy %}<p><em>Cleanup paused.</em> Every selected channel needs continuous guide coverage for the full lookahead.</p>{% endif %}
 <section id="history"><h2>Acquisition history</h2>
 {% if admin and jobs %}<form class="row" method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}"><button name="refresh">Refresh guide and imports</button></form>{% endif %}
-{% for j in jobs %}<div class="line"><div>{{j.title}} {{'S'~j.season if j.season}} {{'E'~j.episode if j.episode}} · {{j.provider}}{% if j.provider=='seerr' and j.remote %} #{{j.remote}}{% endif %}<br><small>{{j.state}} · {{j.reason}} · Last scheduled end <time data-t="{{j.last_end}}"></time></small></div>
+{% for j in jobs %}<div class="line"><div>{{j.title}} {{'S'~j.season if j.season}} {{'E'~j.episode if j.episode}} · {{j.provider}}{% if j.provider=='seerr' and j.remote %} #{{j.remote}}{% endif %}<br><small>{{j.state}} · {{j.reason}} · Last scheduled end <time data-t="{{j.last_end}}"></time></small>{% if j.reason=='Would remove' %}<p style="overflow-wrap:anywhere">{{j.path}} · {{'%.2f'|format(j.size/1e9)}} GB</p>{% endif %}</div>
 {% if admin and j.state in ['Managed','Pending'] %}<form method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}"><button name="pin" value="{{j.id}}">{{'Release pin' if j.pinned else 'Keep forever'}}</button></form>{% endif %}</div>
 {% else %}<p>No acquisitions recorded. Existing library files are protected.</p>{% endfor %}</section>
 

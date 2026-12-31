@@ -291,13 +291,22 @@ def register(app, wake):
             abort(400, "Connect Silo under Providers before using API matching.")
         values = {"MATCH_MODE": match}
         for field in ("AUTO_REQUEST", "AUTO_CLEANUP"):
-            if request.form.get(field) not in ("true", "false"):
+            allowed = (
+                ("true", "false", "verified")
+                if field == "AUTO_CLEANUP"
+                else ("true", "false")
+            )
+            if request.form.get(field) not in allowed:
                 abort(400)
             values[field] = request.form[field]
         if values["AUTO_CLEANUP"] == "true" and not any(
             connections.get(n.upper() + "_DEDICATED") == "true" for n in QUALITY
         ):
             abort(400, "Cleanup requires a dedicated Sonarr or Radarr instance.")
+        if values["AUTO_CLEANUP"] == "verified" and not any(
+            connections.get(n.upper() + "_SHARED") == "true" for n in QUALITY
+        ):
+            abort(400, "Shared cleanup requires a shared Sonarr or Radarr connection.")
         try:
             save("operation", values)
         except ValueError:

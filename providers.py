@@ -1,6 +1,7 @@
 """Provider adapters. Existing Arr titles are never adopted."""
 
 import os
+import re
 import time
 import uuid
 from datetime import datetime
@@ -30,12 +31,18 @@ def require(condition, reason):
 
 
 def api(provider, method, route, body=None, **params):
+    # A shared instance never accepts a generic delete. Only the retention
+    # worker may remove a verified file, via remove_verified_file below.
     if method.upper() == "DELETE":
         require(
             not is_shared(provider)
             and connections.get(provider.upper() + "_DEDICATED") == "true",
-            "Deletion requires a dedicated instance",
+            "Shared provider requires verified file ownership",
         )
+    return _request(provider, method, route, body, **params)
+
+
+def _request(provider, method, route, body=None, **params):
     prefix = provider.upper()
     url = connections.get(prefix + "_URL", "").rstrip("/")
     key = connections.get(prefix + "_KEY")
@@ -428,6 +435,128 @@ def track_attempt(job, queued, history):
     raise Hold("Search " + status + " · waiting for file")
 
 
+def remember_search(job, db, target):
+    """Capture command timing while Arr still has its short-lived command record."""
+    if not is_shared(job["provider"]) or not job.get("remote"):
+        return
+    row = db.execute("SELECT ended FROM searches WHERE job=?", (job["id"],)).fetchone()
+    if not row or row["ended"] is not None:
+        return
+    try:
+        command = api(job["provider"], "GET", "/command/" + str(int(job["remote"])))
+        name, field = (
+            ("EpisodeSearch", "episodeIds")
+            if job["provider"] == "sonarr"
+            else ("MoviesSearch", "movieIds")
+        )
+        if (
+            command["status"] != "completed"
+            or command["id"] != int(job["remote"])
+            or command["name"] != name
+            or command["body"][field] != [target]
+        ):
+            return
+        start, end = (
+            datetime.fromisoformat(command[k]).timestamp() for k in ("started", "ended")
+        )
+        if job["created"] <= start <= end:
+            db.execute(
+                "UPDATE searches SET started=?,ended=?,target=? WHERE job=? AND ended IS NULL",
+                (start, end, target, job["id"]),
+            )
+            db.commit()
+    except (Hold, requests.RequestException, ValueError, KeyError, TypeError):
+        # Missing proof prevents cleanup, not import tracking.
+        return
+
+
+def verify_shared_file(job, db, file):
+    p = job["provider"]
+    proof = db.execute("SELECT * FROM searches WHERE job=?", (job["id"],)).fetchone()
+    require(
+        proof and proof["ended"] is not None, "Protected · unverified Replay search"
+    )
+    obj = parent(job, db)
+    remote, local = roots(p)
+    require(
+        re.fullmatch(r"rewind-[0-9a-f]{32}", Path(obj["path"]).name),
+        "Protected · unexpected directory",
+    )
+    tv = p == "sonarr"
+    target = episode(obj, job)["id"] if tv else obj["id"]
+    require(proof["target"] == target, "Protected · search target changed")
+    params = {"seriesId": obj["id"]} if tv else {"movieId": obj["id"]}
+    queue = api(p, "GET", "/queue/details", **params)
+    require(not queue, "Protected · active provider queue")
+    if tv:
+        params["seasonNumber"] = job["season"]
+    history = api(p, "GET", "/history/series" if tv else "/history/movie", **params)
+    events = [
+        r
+        for r in history
+        if r.get("episodeId" if tv else "movieId") == target
+        and datetime.fromisoformat(r["date"]).timestamp() >= job["created"]
+    ]
+    grabs = [r for r in events if r["eventType"] == "grabbed"]
+    imports = [r for r in events if r["eventType"] == "downloadFolderImported"]
+    require(
+        len(grabs) == len(imports) == 1,
+        "Protected · missing or ambiguous download history",
+    )
+    grab, imported = grabs[0], imports[0]
+    when = datetime.fromisoformat(grab["date"]).timestamp()
+    data = imported["data"]
+    original = remote / Path(file["path"]).relative_to(local)
+    require(
+        proof["started"] <= when <= proof["ended"]
+        and when <= datetime.fromisoformat(imported["date"]).timestamp()
+        and grab.get("downloadId")
+        and grab["downloadId"] == imported.get("downloadId")
+        and str(data.get("fileId")) == str(file["file_id"])
+        and data.get("importedPath") == str(original),
+        "Protected · import does not match Replay search",
+    )
+
+
+def remove_verified_file(job, db, file):
+    p = job["provider"]
+    fid = file["file_id"]
+    require(
+        p in ("sonarr", "radarr") and type(fid) is int and fid > 0,
+        "Invalid file target",
+    )
+    route = ("/episodefile/" if p == "sonarr" else "/moviefile/") + str(fid)
+    require(
+        file["route"] == route and not connections.stale(), "File or settings changed"
+    )
+    if is_shared(p):
+        require(
+            connections.get("AUTO_CLEANUP") == "verified"
+            and connections.get(p.upper() + "_DEDICATED") != "true",
+            "Shared cleanup disabled",
+        )
+        verify_shared_file(job, db, file)
+        require(inspect_file(job, db) == file, "File changed")
+        require(
+            not connections.stale()
+            and db.execute(
+                "SELECT 1 FROM jobs WHERE id=? AND state='Review' AND pinned=0 AND candidate=? AND file_id=? AND path=? AND size=? AND identity=?",
+                (
+                    job["id"],
+                    job["candidate"],
+                    fid,
+                    file["path"],
+                    file["size"],
+                    file["identity"],
+                ),
+            ).fetchone(),
+            "Retention settings or file changed",
+        )
+        _request(p, "DELETE", route)
+    else:
+        api(p, "DELETE", route)
+
+
 def inspect_file(job, db):
     p = job["provider"]
     obj = parent(job, db)
@@ -438,6 +567,8 @@ def inspect_file(job, db):
     else:
         fid = obj.get("movieFileId") or (obj.get("movieFile") or {}).get("id")
         route = "/moviefile/"
+    if job["state"] in ("Pending", "Failed"):
+        remember_search(job, db, ep["id"] if p == "sonarr" else obj["id"])
     if not fid:
         if job.get("remote") and job["state"] != "Managed":
             if p == "sonarr":
