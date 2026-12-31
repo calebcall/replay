@@ -88,7 +88,11 @@ def settings(db):
 def section_settings(cfg, form, section):
     if section == "channels" and "channels" not in form:
         selected = sorted(set(form.getlist("channel_id")))
-        if not selected or any(not key.strip() or "," in key for key in selected):
+        # Channel rows are built in the browser, so an empty list alone may be a
+        # page that failed to load. Clearing the lineup must be explicit.
+        if not selected and form.get("clear_channels") != "1":
+            raise ValueError("channels")
+        if any(not key.strip() or "," in key for key in selected):
             raise ValueError("channels")
         return dict(cfg, channels=selected)
     fields = {

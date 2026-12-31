@@ -103,7 +103,7 @@ Replay checks for acquired files each refresh. The budget stops new submissions 
 
 ### Retention
 
-Removing a channel in **Settings** queues a guide refresh. By default, unused downloads keep their normal grace period, with future airings on the removed channel counted only up to removal time.
+Removing a channel in **Settings** queues a guide refresh. You can remove every channel, for example before switching XMLTV providers. Replay then publishes an empty guide and playlist, and cleanup stays paused until you add channels and their guide coverage is complete. By default, unused downloads keep their normal grace period, with future airings on the removed channel counted only up to removal time.
 
 Select **Clean up unused media** before saving to skip that grace period for downloads linked to the removed channels. Replay still requires two complete scans at least an hour apart and respects dry run, ownership checks, pins and other channels’ schedules. Pending downloads continue and are checked after import. Older files that Replay cannot link to a channel follow normal retention.
 

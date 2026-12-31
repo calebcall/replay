@@ -36,7 +36,7 @@ function filterLineup() {
   byId('channel-count').textContent = term ? visible+' of '+selected.size : selected.size;
   const empty = byId('empty-lineup');
   empty.hidden = visible > 0;
-  empty.textContent = selected.size ? 'No selected channels match your search.' : 'Add a channel to start your lineup.';
+  empty.textContent = selected.size ? 'No selected channels match your search.' : original.length ? 'All channels removed. Save to clear your lineup, or add channels to replace it.' : 'Add a channel to start your lineup.';
 }
 function renderLineup() {
   const follow = !!sourceSelect.value;
@@ -85,7 +85,8 @@ function renderLineup() {
   if (removal.dataset.scope !== scope) clean.checked = false;
   removal.dataset.scope = scope;
   removal.hidden = clean.disabled = !removed.length;
-  filter.form.querySelector('.save button').disabled = !selected.size;
+  byId('clear-channels').disabled = selected.size > 0;
+  filter.form.querySelector('.save button').disabled = !selected.size && !original.length;
   filterLineup();
 }
 filter.oninput = filterLineup;

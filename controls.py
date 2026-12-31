@@ -252,7 +252,9 @@ def register(app):
                     except (ValueError, KeyError, TypeError):
                         abort(
                             400,
-                            "Check the numeric limits, provider choices and ID mappings.",
+                            "Could not read the channel lineup. Reload Settings and try again."
+                            if section == "channels"
+                            else "Check the numeric limits, provider choices and ID mappings.",
                         )
                     with integrations.lock:
                         if connections.stale():

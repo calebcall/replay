@@ -17,7 +17,7 @@
 <div class="stat"><small>Cleanup candidates</small><strong>{{candidates}}</strong>{{cfg.grace}} hour grace period</div>
 <div class="stat"><small>Last guide check</small><strong>{{'Complete' if cleanup_ready else 'On hold'}}</strong><time data-t="{{report.failed_at or report.updated}}"></time></div>
 </div>
-{% if not cleanup_ready %}<p role="status"><strong>Cleanup paused.</strong> {{report.problem or 'Every selected channel needs continuous guide coverage for the full lookahead.'}}</p>{% endif %}
+{% if not cleanup_ready %}<p role="status"><strong>Cleanup paused.</strong> {{report.problem or ('Every selected channel needs continuous guide coverage for the full lookahead.' if cfg.channels else 'Add channels in Settings to resume guide checks.')}}</p>{% endif %}
 {% if missing_channels %}<p role="alert">{{missing_channels|length}} selected channel IDs are missing from this guide. <a href="./settings#channels-section">Review channels</a></p>{% endif %}
 <div class="settings-tabs activity-tabs" role="navigation" aria-label="Request activity">
 {% for key,name in [('acquisitions','Acquisitions'),('deletions','Deletions'),('missing','Missing media')] %}
@@ -126,6 +126,7 @@ if(location.hash==='#missing' && !location.search)location.replace('./requests?v
 <p>Browse your <a href="./providers#xmltv">XMLTV guide</a> and add stations in preview. Save to publish your lineup.</p>
 {% if missing_channels %}<p class="warn" role="alert">Some channels are missing from the current guide. Replace or remove them to resume cleanup.</p>{% endif %}
 <input type="hidden" name="original_channels" value="{{cfg.channels|join(', ')}}">
+<input type="hidden" name="clear_channels" id="clear-channels" value="1" disabled>
 <div class="fields lineup-tools">
 <label>Filter lineup<input id="filter-lineup" type="search" placeholder="Search selected channels"></label>
 <label id="playlist-choice" {{'hidden' if not cfg.get('silo_source')}}>Choose channels for requests<select name="silo_source" id="silo-source">

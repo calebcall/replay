@@ -85,6 +85,20 @@ def refresh():
                     sorted(set(cfg["channels"]) - catalog.keys()),
                 )
             if not cfg["channels"]:
+                with closing(manager.connect()) as db:
+                    # Drop results from the previous lineup.
+                    manager.save(
+                        db,
+                        "report",
+                        dict(
+                            healthy=False,
+                            scan_valid=False,
+                            selection=[],
+                            updated=now,
+                            proposals=[],
+                            request_channels=[],
+                        ),
+                    )
                 snapshot, updated, problem = {}, now, ""
                 controls.wake.wait(interval)
                 controls.wake.clear()

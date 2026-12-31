@@ -54,6 +54,48 @@ class ConfigTests(TestCase):
         app.problem = "Invalid feed"
         self.assertEqual(client.get("/guide.xml").status_code, 503)
 
+    def test_clearing_lineup_discards_old_scan_and_loads_new_guide(self):
+        integrations.restore()
+        client = signed_in()
+        source = self.root / "new.xml"
+        source.write_text(
+            '<tv><channel id="new"><display-name>New</display-name></channel></tv>'
+        )
+        connections.current["XMLTV"] = str(source)
+        connections.snapshot()
+        with closing(manager.connect()) as db:
+            manager.save(
+                db,
+                "report",
+                dict(
+                    healthy=True,
+                    selection=["old"],
+                    proposals=[{"title": "Old"}],
+                    problem="HTTP 429",
+                ),
+            )
+            manager.save(db, "missing_channels", ["old"])
+        for name, value in (
+            ("snapshot", {"old": {}}),
+            ("catalog", {"old": "Old"}),
+            ("updated", 0),
+            ("problem", "HTTP 429"),
+            ("DATA", self.root),
+        ):
+            self.enterContext(patch.object(app, name, value))
+        with patch.object(app.controls.wake, "wait", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                app.refresh()
+        self.assertEqual(app.catalog, {"new": "New"})
+        self.assertEqual(client.get("/channels.m3u").status_code, 200)
+        self.assertIn(b"Select guide channels", client.get("/").data)
+        self.assertIn(b"Add channels in Settings", client.get("/requests").data)
+        with closing(manager.connect()) as db:
+            report = manager.load(db, "report", {})
+            self.assertFalse(report["healthy"])
+            self.assertEqual(report["proposals"], [])
+            self.assertEqual(manager.load(db, "missing_channels", None), [])
+
     def test_upgrade(self):
         os.environ.update(
             SONARR_URL="http://old",
@@ -398,6 +440,29 @@ class ConfigTests(TestCase):
             cfg = manager.settings(db)
             self.assertEqual(cfg["channels"], ["HBO.East", "HBO.West"])
             self.assertEqual(cfg["request_channels"], ["HBO.East"])
+        clear = dict(
+            csrf=form["csrf"],
+            section="channels",
+            original_channels="HBO.East, HBO.West",
+            silo_source="",
+        )
+        # A page whose lineup never loaded must not wipe the saved channels.
+        self.assertEqual(c.post("/manage", data=clear).status_code, 400)
+        with closing(manager.connect()) as db:
+            self.assertEqual(len(manager.settings(db)["channels"]), 2)
+        clear["clear_channels"] = "1"
+        self.assertEqual(c.post("/manage", data=clear).status_code, 303)
+        with closing(manager.connect()) as db:
+            cfg = manager.settings(db)
+            self.assertEqual(cfg["channels"], [])
+            self.assertEqual(cfg["request_channels"], [])
+        form["original_channels"] = ""
+        form["request_channel"] = []
+        self.assertEqual(c.post("/manage", data=form).status_code, 303)
+        with closing(manager.connect()) as db:
+            cfg = manager.settings(db)
+            self.assertEqual(cfg["channels"], ["HBO.East", "HBO.West"])
+            self.assertEqual(cfg["request_channels"], [])
 
     def test_connections_are_part_of_settings(self):
         integrations.restore()
