@@ -84,3 +84,35 @@ class BroadcastTests(TestCase):
         (self.root / "clip.mp4").unlink()
         filler.apply(self.feed, filler.settings(self.db))
         self.assertEqual(app.break_title(self.feed["a"]), "Station ID")
+
+    def test_station_settings(self):
+        for scope, code in [("bogus", 400), ("a", 303)]:
+            response = self.http.post(
+                "/manage",
+                data=dict(
+                    password="secret",
+                    filler="save",
+                    scope=scope,
+                    clip="Filler/clip.mp4",
+                ),
+            )
+            self.assertEqual(response.status_code, code)
+        for branding, code in [("bad", 400), ("full", 303)]:
+            response = self.http.post(
+                "/manage",
+                data=dict(
+                    password="secret",
+                    alternate="a",
+                    mode="smart",
+                    branding=branding,
+                    fill="clips",
+                ),
+            )
+            self.assertEqual(response.status_code, code)
+        self.feed["b"] = {}
+        config = filler.settings(self.db)
+        config["fill"]["b"] = "clips"
+        filler.apply(self.feed, config)
+        self.assertEqual(self.feed["a"]["branding"], "full")
+        self.assertEqual(len(self.feed["a"]["clips"]), 1)
+        self.assertEqual(self.feed["b"]["clips"], [])

@@ -12,9 +12,10 @@ import requests
 from flask import Flask, Response, abort, render_template
 from waitress import serve
 
+import broadcast
 import controls
-import manager
 import filler
+import manager
 from library import Library, coverage, playback, schedule_alternates
 from lineup import DATA, SOURCE, Silo, env, parse, read_feed
 
@@ -135,7 +136,7 @@ def refresh():
                 with closing(manager.connect()) as db:
                     manager.run(db, result, cfg, now, not failures)
                 if files:
-                    schedule_alternates(result, silo, rules)
+                    schedule_alternates(result, silo, rules, snapshot, now)
                 active_hours = cfg["hours"]
             else:
                 result = demo(now)
@@ -190,6 +191,7 @@ def home():
             dict(
                 key=key,
                 filler=ch.get("filler", "off"),
+                branding=ch.get("branding", "none"),
                 name=ch["name"],
                 slots=slots,
                 seconds=sum(map(duration, slots)),
@@ -231,9 +233,8 @@ def channels():
 
 @app.get("/preview/<key>/<int:start>.mp4")
 def preview(key, start):
-    slot = next(
-        (s for s in snapshot.get(key, {}).get("slots", []) if s["start"] == start), None
-    )
+    channel = snapshot.get(key, {})
+    slot = next((s for s in channel.get("slots", []) if s["start"] == start), None)
     if not slot or not playback(slot)["path"]:
         abort(404)
     if not capacity.acquire(False):
@@ -242,7 +243,11 @@ def preview(key, start):
         duration = min(15, slot["end"] - slot["start"])
         seek = 0
         cmd = encoder(
-            playback(slot)["path"], seek, min(duration, slot["end"] - start - seek), 0
+            playback(slot)["path"],
+            seek,
+            min(duration, slot["end"] - start - seek),
+            0,
+            graphics=presentation(channel, slot),
         )
         del cmd[cmd.index("-re") : cmd.index("-re") + 3]
         cmd = cmd[: cmd.index("-output_ts_offset")] + [
@@ -323,7 +328,19 @@ def break_title(ch):
     return "Station ID" if ch.get("filler", "off") != "off" else "Off air"
 
 
-def encoder(path, seek, duration, offset, ident=None, loop=False):
+def presentation(channel, slot):
+    upcoming = next(
+        (
+            playback(s)
+            for s in channel["slots"]
+            if s["start"] == slot["end"] and playback(s)["path"]
+        ),
+        None,
+    )
+    return broadcast.overlay(channel, playback(slot), upcoming)
+
+
+def encoder(path, seek, duration, offset, ident=None, graphics=""):
     args = [
         "ffmpeg",
         "-nostdin",
@@ -354,8 +371,6 @@ def encoder(path, seek, duration, offset, ident=None, loop=False):
             timeout=10,
         )
         audio = bool(probe.stdout.strip())
-        if loop:
-            args += ["-stream_loop", "-1"]
         args += ["-ss", f"{seek:.6f}", "-i", path]
         video = "scale=960:540:force_original_aspect_ratio=decrease,pad=960:540:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25"
     else:
@@ -378,7 +393,7 @@ def encoder(path, seek, duration, offset, ident=None, loop=False):
         "-map",
         "0:a:0" if audio else "1:a:0",
         "-vf",
-        video,
+        video + graphics,
         "-af",
         "apad",
         "-shortest",
@@ -417,7 +432,8 @@ def encoder(path, seek, duration, offset, ident=None, loop=False):
 def stream(key):
     origin = time.time()
     exhausted = None
-    broken_clip = None
+    break_id = None
+    tried = set()
     while True:
         channel = snapshot.get(key)
         if not channel:
@@ -433,22 +449,24 @@ def stream(key):
         )
         path = playback(slot)["path"] if active and slot["start"] != exhausted else None
         ident = None
-        loop = False
+        graphics = ""
         seek = 0
         if path:
             exhausted = slot["start"]
             seek = now - slot["start"]
+            graphics = presentation(channel, slot)
         elif channel.get("filler", "off") != "off":
-            clips = channel.get("clips", [])
-            token = slot["start"] if slot else 0
-            if clips and token != broken_clip:
-                path = clips[slots.index(slot) % len(clips)] if slot else clips[0]
-                loop = True
-                broken_clip = token
+            token = (slot["start"] if slot else 0, bool(active))
+            if token != break_id:
+                tried.clear()
+                break_id = token
+            path = filler.next_clip(channel, token[0], end - now, tried)
+            if path:
+                tried.add(path)
             else:
                 upcoming = next(
                     (
-                        playback(s)["title"]
+                        broadcast.label(playback(s))
                         for s in slots
                         if s["start"] > now and playback(s)["path"]
                     ),
@@ -459,7 +477,7 @@ def stream(key):
             time.sleep(0.08)
             continue
         try:
-            cmd = encoder(path, seek, end - now, now - origin, ident, loop)
+            cmd = encoder(path, seek, end - now, now - origin, ident, graphics)
             with subprocess.Popen(cmd, stdout=subprocess.PIPE) as proc:
                 try:
                     while chunk := proc.stdout.read1(32768):

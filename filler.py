@@ -1,6 +1,7 @@
 """Intermissions for XMLTV channels. Filler never defines a schedule."""
 
 import manager
+from broadcast import runtime
 from library import VIDEO
 from lineup import DATA
 
@@ -33,11 +34,31 @@ def available():
 
 def apply(channels, config):
     modes = config["fill"]
-    clips = []
+    files = {}
     if any(modes.get(key) == "clips" for key in channels):
         files = available()
-        clips = [files[ref] for ref in config["clips"] if ref in files]
+    lengths = {}
     for key, channel in channels.items():
         mode = modes.get(key, "off")
         channel["filler"] = mode
-        channel["clips"] = clips if mode == "clips" else []
+        channel["branding"] = config.get("branding", {}).get(key, "none")
+        refs = config.get("stations", {}).get(key, config["clips"])
+        channel["clips"] = (
+            [files[r] for r in refs if r in files] if mode == "clips" else []
+        )
+        for path in channel["clips"]:
+            if path not in lengths:
+                lengths[path] = runtime(path)
+        channel["lengths"] = lengths
+
+
+def next_clip(channel, start, remaining, tried):
+    clips = channel.get("clips", [])
+    if not clips:
+        return None
+    index = int(start // 60) % len(clips)
+    for path in clips[index:] + clips[:index]:
+        length = channel.get("lengths", {}).get(path, 0)
+        if path not in tried and 0 < length <= remaining - 1:
+            return path
+    return None

@@ -95,6 +95,20 @@ def parse(root, now, channels, hours=48):
                 title=p.findtext("title", "").strip(),
                 description=p.findtext("desc", "").strip()[:900],
                 subtitle=p.findtext("sub-title", "").strip()[:160],
+                genres=sorted(
+                    {(c.text or "").strip().casefold() for c in p.findall("category")}
+                    - {
+                        "",
+                        "series",
+                        "movie",
+                        "movies",
+                        "film",
+                        "tv",
+                        "show",
+                        "entertainment",
+                    }
+                ),
+                rating=p.findtext("rating/value", "").strip(),
                 kind=kind,
                 season=season,
                 episode=episode,

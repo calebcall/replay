@@ -5,6 +5,8 @@ import re
 import unicodedata
 from collections import defaultdict
 
+from broadcast import smart_choice
+
 VIDEO = {".mkv", ".mp4", ".avi", ".m4v", ".ts", ".mov", ".mpg", ".mpeg", ".webm"}
 YEAR = re.compile(r"(?<!\d)((?:19|20)\d{2})(?!\d)")
 EPISODE = re.compile(r"(?i)(?<![a-z0-9])s(\d{1,3})[ ._-]*e(\d{1,4})(?!\d|e\d|-e?\d)")
@@ -100,8 +102,15 @@ def coverage(lineup, now, hours=48):
     return rows
 
 
-def schedule_alternates(lineup, library, rules):
+def schedule_alternates(lineup, library, rules, previous_lineup=None, now=0):
     """Attach playback-only alternatives. Never change the acquisition input."""
+    durations = {}
+    ready = [
+        s
+        for ch in lineup.values()
+        for s in ch["slots"]
+        if s["path"] and s["status"] == "Ready"
+    ]
     wanted = {
         normalize(s["title"])
         for key, ch in lineup.items()
@@ -134,9 +143,23 @@ def schedule_alternates(lineup, library, rules):
             continue
         pool = [s for s in ch["slots"] if s["path"] and s["status"] == "Ready"]
         previous = None
+        last = None
+        recent = {
+            playback(s)["path"]: s["end"]
+            for s in (previous_lineup or {}).get(key, {}).get("slots", [])
+            if now - 7200 < s["end"] <= now and playback(s)["path"]
+        }
+        old = {
+            s["start"]: s
+            for s in (previous_lineup or {}).get(key, {}).get("slots", [])
+            if s["start"] <= now < s["end"]
+        }
         for s in ch["slots"]:
+            s.pop("alternate", None)
             if s["path"]:
                 previous = s["path"]
+                last = s["title"]
+                recent[previous] = s["end"]
                 continue
             if s["status"] != "No file match":
                 continue
@@ -145,6 +168,31 @@ def schedule_alternates(lineup, library, rules):
                 candidates = [
                     dict(e, title=s["title"]) for e in episodes[normalize(s["title"])]
                 ]
+            if mode == "smart":
+                if s["title"].lower().startswith("live:"):
+                    continue
+                blocked = {
+                    path for path, end in recent.items() if end > s["start"] - 7200
+                }
+                blocked.update(
+                    t["path"]
+                    for t in ch["slots"]
+                    if t["path"] and s["end"] <= t["start"] < s["end"] + 7200
+                )
+                prior = old.get(s["start"], {})
+                current = (
+                    prior.get("alternate", {}).get("path")
+                    if prior.get("title") == s["title"]
+                    else None
+                )
+                choice = smart_choice(
+                    s, candidates, ready, blocked, last, durations, current
+                )
+                if choice:
+                    s["alternate"] = choice
+                    recent[choice["path"]] = s["end"]
+                    last = choice["title"]
+                continue
             if not candidates and mode == "channel":
                 candidates = [
                     {k: t[k] for k in ("path", "title", "season", "episode", "year")}
@@ -154,6 +202,14 @@ def schedule_alternates(lineup, library, rules):
                 ]
             if candidates:
                 choices = [e for e in candidates if e["path"] != previous] or candidates
+                season = [
+                    e
+                    for e in choices
+                    if e["title"] == s["title"]
+                    and e["season"]
+                    and e["season"] == s["season"]
+                ]
+                choices = season or choices
                 s["alternate"] = choices[(s["start"] // 60 // 30) % len(choices)]
                 previous = s["alternate"]["path"]
 

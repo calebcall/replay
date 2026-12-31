@@ -32,7 +32,7 @@
 <div class="track axis"><div class="label">CHANNELS</div><div class="lane" id="ticks"></div></div>
 {% for row in rows %}
 <div class="track channel">
-<button class="label station" data-id="{{row.key}}" data-name="{{row.name}}" data-fill="{{row.filler}}" data-rule="{{rules.get(row.key,'series')}}" data-live="./live/{{row.key}}.ts">
+<button class="label station" data-id="{{row.key}}" data-name="{{row.name}}" data-fill="{{row.filler}}" data-branding="{{row.branding}}" data-rule="{{rules.get(row.key,'series')}}" data-live="./live/{{row.key}}.ts">
 <span>{{row.name}}</span><small>{{(100*row.matched/(row.seconds or 1))|round|int}}% exact &nbsp;⚙</small></button>
 <div class="lane">
 {% for s in row.slots %}
@@ -41,7 +41,7 @@
 <button class="block {{state}}" data-state="{{state}}" data-start="{{s.start}}" data-end="{{s.end}}" data-title="{{s.title}}" data-info="{{s.description|default('')}}" data-subtitle="{{s.subtitle|default('')}}" data-reason="{{s.status}}"
 data-number="{% if s.season %}S{{s.season}} E{{s.episode}}{% elif s.year %}{{s.year}}{% endif %}"
 {% if play.path %}data-preview="./preview/{{row.key}}/{{s.start}}.mp4"{% endif %}
-{% if state=='sub' %}data-alt="{{play.title}} {% if play.season %}S{{play.season}} E{{play.episode}}{% else %}{{play.year}}{% endif %}"{% endif %}
+{% if state=='sub' %}data-why="{{play.reason|default('')}}" data-alt="{{play.title}} {% if play.season %}S{{play.season}} E{{play.episode}}{% else %}{{play.year}}{% endif %}"{% endif %}
 {% if admin and j and j.provider in ['sonarr','radarr'] %}data-key="{{j.key}}" data-provider="{{j.provider}}" data-id="{{j.external or ''}}"{% endif %}>
 <span>{{s.title}}</span><small>{% if state=="sub" %}↳ {{play.title}} {% if play.season %}S{{play.season}} E{{play.episode}}{% endif %}{% else %}{% if s.season %}S{{s.season}} E{{s.episode}} · {% endif %}{{'Available' if state=='ready' else 'Filler' if row.filler!='off' else 'Off air'}}{% endif %}</small>
 </button>
@@ -65,7 +65,7 @@ data-number="{% if s.season %}S{{s.season}} E{{s.episode}}{% elif s.year %}{{s.y
 <dialog id="detail"><button class="close" aria-label="Close">×</button><small id="when"></small><h2 id="title"></h2><p id="description"></p><p id="availability"></p>
 <video hidden controls playsinline></video><button id="watch">Preview · up to 15s</button>
 <form id="once" method="post" action="./manage"><input type="hidden" name="once"><label id="identifier" for="pid"></label><input name="provider_id" id="pid" required type="number" min="1"><label>Management key<input type="password" name="password" required></label><button>Request once</button></form>
-<form id="policy" method="post" action="./manage"><input type="hidden" name="alternate"><label>When the scheduled file is missing<select name="mode"><option value="off">No substitute</option><option value="series">Another episode of this show</option><option value="channel">Same show, then a channel rerun</option></select></label><label>When nothing matches or playback ends early<select name="fill"><option value="off">Off-air card</option><option value="ident">Station ID and up next</option><option value="clips">Filler clips</option></select></label><a href="./manage#filler">Choose filler clips ↗</a><p>Reruns use matched titles of the same type and slot length. Playback stops at the next scheduled boundary. Short files use the channel’s filler setting.</p><label>Management key<input name="password" type="password" required></label><button>Save playback rule</button></form>
+<form id="policy" method="post" action="./manage"><input type="hidden" name="alternate"><label>When the scheduled file is missing<select name="mode"><option value="off">No substitute</option><option value="series">Another episode of this show</option><option value="channel">Same show, then a channel rerun</option><option value="smart">Smart · same show, then similar programming</option></select></label><label>When nothing matches or playback ends early<select name="fill"><option value="off">Off-air card</option><option value="ident">Station ID and up next</option><option value="clips">Filler clips</option></select></label><label>On-screen graphics<select name="branding"><option value="none">None</option><option value="station">Station name</option><option value="full">Station name and Now / Next</option></select></label><a href="./manage#filler">Choose filler clips ↗</a><p>Smart uses measured runtimes and shared genres across stations, with a two-hour repeat guard. Playback stops at the next scheduled boundary. Short files use the channel’s filler setting.</p><label>Management key<input name="password" type="password" required></label><button>Save playback rule</button></form>
 <a id="live">Open channel stream ↗</a></dialog>
 <dialog id="links"><button class="close" aria-label="Close">×</button><h2>Connect to Silo</h2><p>Use these URLs for your Live TV playlist and guide.</p>
 {% for label,url in [('M3U playlist','channels.m3u'),('XMLTV guide','guide.xml')] %}<label>{{label}}<input readonly onclick="this.select()" value="{{base}}/{{url}}"></label>{% endfor %}</dialog>

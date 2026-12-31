@@ -39,7 +39,7 @@ strong{display:block;font-size:24px;font-weight:550}.line{border-bottom:1px soli
 </form></details>
 {% if admin %}<section id="filler"><h2>Broadcast filler</h2>
 <p>Choose clips for gaps and early endings. Select a station in the <a href="./">broadcast guide</a> to enable clips or station IDs for that channel.</p>
-<form method="post" class="row"><label>Management key<input type="password" name="password" required></label><button name="filler" value="browse">Choose filler clips</button></form></section>{% endif %}
+<form method="post" class="row"><label>Clip selection<select name="scope"><option value="">Shared library</option>{% for key in cfg.channels %}<option value="{{key}}">{{key}}</option>{% endfor %}</select></label><label>Management key<input type="password" name="password" required></label><button name="filler" value="browse">Choose filler clips</button></form></section>{% endif %}
 <section id="history"><h2>Acquisition history</h2>
 {% if admin and jobs %}<form class="row" method="post"><input type="password" name="password" required placeholder="Management key"><button name="refresh">Refresh guide and imports</button></form>{% endif %}
 {% for j in jobs %}<div class="line"><div>{{j.title}} {{'S'~j.season if j.season}} {{'E'~j.episode if j.episode}} · {{j.provider}}<br><small>{{j.state}} · {{j.reason}} · Last scheduled end <time data-t="{{j.last_end}}"></time></small></div>

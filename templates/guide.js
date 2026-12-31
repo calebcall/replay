@@ -140,10 +140,11 @@ function openDetail(b) {
       {
         off: "No substitute",
         series: "Same series",
+        smart: "Smart · same show, then similar programming",
         channel: "Same series, then channel reruns",
       }[station.rule]
     : d.alt
-      ? "Playing instead: " + d.alt
+      ? "Playing instead: " + d.alt + (d.why ? " · " + d.why : "")
       : d.preview
         ? "Available in your library"
         : "Off air · " + d.reason;
@@ -153,7 +154,9 @@ function openDetail(b) {
     clips: "Filler clips",
   }[station.fill];
   if (channel) $("availability").textContent += " · " + filler;
-  else if (!d.preview) $("availability").textContent = filler + " · " + d.reason;
+  else if (!d.preview)
+    $("availability").textContent = filler + " · " + d.reason;
+  $("policy").elements.branding.value = station.branding;
   $("policy").elements.fill.value = station.fill;
   $("live").href = station.live;
   $("watch").hidden = !d.preview;

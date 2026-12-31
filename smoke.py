@@ -37,6 +37,7 @@ with tempfile.TemporaryDirectory() as tmp:
         "check": {
             "name": "Test Station",
             "filler": "ident",
+            "branding": "full",
             "slots": [
                 dict(
                     title="Test Pattern",

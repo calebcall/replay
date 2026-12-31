@@ -88,6 +88,15 @@ Settings lets you search the current XMLTV catalog, select channels and change t
 
 ## Broadcast filler
 
-Rewind follows the configured XMLTV feed. Each broadcast time stays fixed, even when an episode is missing or ends early. Select a station name in the guide to choose the substitution rule and what fills any remaining time. Options include an off-air card, a station ID with the next playable title, and looping clips. An empty clip selection falls back to the station ID.
+Rewind follows the configured XMLTV feed. Each broadcast time stays fixed, even when an episode is missing or ends early. Select a station name in the guide to choose the substitution rule and what fills any remaining time. Options include an off-air card, a station ID with the next playable title, and a rotation of local clips. Each selected clip can play once per break when it fits, with a one-second margin. The station ID fills any time left. An empty clip selection falls back to the station ID.
 
-Mount approved clips read-only under DATA_DIR/filler (normally /app/data/filler). Open Settings → Broadcast filler with your management key to choose up to 40 clips. Save the per-channel rule from the guide. The next refresh applies changes. Filler never triggers a media request or changes the original schedule.
+Mount approved clips read-only under DATA_DIR/filler (normally /app/data/filler). Open Settings → Broadcast filler with your management key to choose up to 40 shared clips or a separate selection for each station. Clear a station’s selection to inherit the shared clips. Save the per-channel rule from the guide. The next refresh applies changes. Filler never triggers a media request or changes the original schedule.
+
+
+### Smart fallback and on-screen graphics
+
+In file mode, choose **Smart** on a station to try the same season first, then other seasons. If those fail, Rewind considers exact library matches from the current guide across all stations. These must share a programme type and XMLTV genre. It favors genre overlap, variety, similar years and a close runtime. When the scheduled US rating is recognized, cross-show picks need a recognized rating at or below it. Same-show episodes from filenames lack ratings, so this feature cannot enforce parental controls.
+
+Each smart pick must run for 60–100% of its slot. Rewind checks the file duration with FFprobe, caching by path, size and modification time. It checks up to eight new candidates per slot and 128 per refresh. An unknown duration disqualifies a file. A two-hour gap protects against repeats on the station, including upcoming exact matches. Recent history is held in memory and resets on restart. If no candidate qualifies, the station uses its break setting.
+
+Choose **Station name** for a corner label or **Station name and Now / Next** for a six-second banner when playback starts or viewers tune in. The banner uses what actually plays and only names the next programme when the adjacent slot has playable media. Preview a programme in the guide to check the graphics.
