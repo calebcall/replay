@@ -90,13 +90,15 @@ Dry run shows **Would remove** with the file path in Requests → Acquisition hi
 
 An airing or scheduled substitute extends retention. Replay checks the grace period, complete channel coverage and two eligible scans at least an hour apart. Changing settings or pinning resets confirmation. File identity, path, size, provider ownership and monitoring must still match. Multi-episode files are protected.
 
-Shared files additionally require the original Replay tag and directory, a matching completed search command, a single grab during that command and a corresponding import with the same download ID, path and provider file ID. Sonarr queue entries for other identified episodes do not block cleanup. An entry for the same episode, an unclear queue target, a queued Radarr movie, missing history, ambiguous retries or a changed file prevents deletion. This includes one-time requests without a saved override. Earlier shared downloads without recorded search evidence remain protected. Use Keep forever for personal copies because Replay cannot see watchlists or other users’ intentions.
+Shared files additionally require the original Replay tag and directory, a matching completed search command, an initial grab during that command and exactly one successful import. The import must match the successful grab’s download ID and the tracked file’s path and provider file ID. Sonarr queue entries for other identified episodes do not block cleanup. An entry for the same episode, an unclear queue target, a queued Radarr movie, missing history, ambiguous retries or a changed file prevents deletion. This includes one-time requests without a saved override. Earlier shared downloads without recorded search evidence remain protected. Use Keep forever for personal copies because Replay cannot see watchlists or other users’ intentions.
 
 #### Clean up selected files
 
 Open **Requests → Acquisition history** to see why a file is protected, when its grace period ends, or when its next confirmation check can run. The time shown is the earliest eligible check. Actual deletion depends on the refresh interval and a successful scan.
 
 With deletion enabled and a complete guide, select unused managed files still in their grace period and choose **Clean up selected files**. Confirm the selection to skip the remaining grace period. Replay queues a refresh and still requires ownership verification and two eligible scans at least an hour apart. Use **Keep forever** to cancel cleanup for a file. A new scheduled use also cancels early cleanup.
+
+For automatic retries, Replay checks each attempt in order. The first grab must come from the original user-invoked search. Each failed download must have a matching failure record followed within two minutes by an automatic search grab with a new download ID. Manual retries, overlapping attempts, missing records and multiple imports keep the file protected.
 
 ### Seerr setup
 

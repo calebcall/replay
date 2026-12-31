@@ -447,6 +447,85 @@ class SharedCleanup(TestCase):
         self.assertIn("unverified", self.job()["reason"])
         self.assertFalse(self.deletes)
 
+    def retries(self):
+        def event(seconds, kind, download, source=None):
+            return dict(
+                episodeId=9,
+                movieId=3,
+                eventType=kind,
+                downloadId=download,
+                date=datetime.fromtimestamp(self.now + seconds, UTC).isoformat(),
+                data={"releaseSource": source},
+            )
+
+        return [
+            event(4, "grabbed", "first", "UserInvokedSearch"),
+            event(100, "downloadFailed", "first"),
+            event(107, "grabbed", "second", "Search"),
+            event(300, "downloadFailed", "second"),
+            event(364, "grabbed", "abc", "Search"),
+            dict(
+                self.history[-1],
+                date=datetime.fromtimestamp(self.now + 400, UTC).isoformat(),
+            ),
+        ]
+
+    def test_automatic_retries_keep_ownership(self):
+        self.setup_job()
+        self.history = self.retries()[::-1]
+        connections.current["AUTO_CLEANUP"] = "verified"
+        self.scan(5000)
+        self.assertTrue(self.job()["candidate"])
+        self.scan(8599)
+        self.assertFalse(self.deletes)
+        self.scan(8600)
+        self.assertEqual(self.deletes, [("sonarr", "/episodefile/5")])
+
+    def test_retry_chain_must_be_unambiguous(self):
+        self.setup_job()
+        events = self.retries()
+        proof = self.db.execute("SELECT * FROM searches WHERE job=1").fetchone()
+        for index, change in [
+            (0, dict(data={})),
+            (0, dict(date=events[1]["date"])),
+            (1, dict(downloadId="unknown")),
+            (2, dict(data={"releaseSource": "UserInvokedSearch"})),
+            (2, dict(date=events[1]["date"])),
+            (3, dict(eventType="downloadFolderImported")),
+            (4, dict(data={})),
+            (4, dict(data={"releaseSource": "RssSync"})),
+            (5, dict(downloadId="different")),
+        ]:
+            history = events.copy()
+            history[index] = dict(history[index], **change)
+            with self.subTest(change=change), self.assertRaises(providers.Hold):
+                providers.verified_import(history, proof)
+        duplicate = [
+            dict(e, downloadId="first") if e["downloadId"] == "abc" else e
+            for e in events
+        ]
+        late = events[:2] + events[-2:]
+        for history in (
+            duplicate,
+            late,
+            events[2:],
+            events[:1] + events[2:],
+            events + events[-1:],
+        ):
+            with self.assertRaises(providers.Hold):
+                providers.verified_import(history, proof)
+
+    def test_retry_import_revalidated_before_removal(self):
+        self.setup_job("radarr")
+        self.history = self.retries()
+        connections.current["AUTO_CLEANUP"] = "verified"
+        self.scan(5000)
+        self.assertTrue(self.job()["candidate"])
+        self.history[-1]["data"]["importedPath"] = "/remote/other.mkv"
+        self.scan(8600)
+        self.assertFalse(self.job()["candidate"])
+        self.assertFalse(self.deletes)
+
     def test_adoption_replacement_and_ambiguous_history(self):
         self.setup_job()
         connections.current["AUTO_CLEANUP"] = "verified"

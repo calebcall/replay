@@ -472,6 +472,67 @@ def remember_search(job, db, target):
         return
 
 
+# Arr does not carry the original command ID into automatic retries.
+# Require a short handoff plus explicit failure and search evidence.
+RETRY_HANDOFF_SECONDS = 120
+
+
+def verified_import(events, proof):
+    """Trace a single imported download through consecutive failed attempts."""
+
+    def stamp(event):
+        return datetime.fromisoformat(event["date"]).timestamp()
+
+    history = sorted(
+        (
+            e
+            for e in events
+            if e["eventType"] in ("grabbed", "downloadFailed", "downloadFolderImported")
+        ),
+        key=stamp,
+    )
+    ambiguous = "Protected · missing or ambiguous download history"
+    require(history and len(history) % 2 == 0, ambiguous)
+    seen = set()
+    failed_at = None
+    for i in range(0, len(history), 2):
+        grab, outcome = history[i : i + 2]
+        download = grab.get("downloadId")
+        final = i + 2 == len(history)
+        require(
+            grab["eventType"] == "grabbed"
+            and isinstance(download, str)
+            and download.strip()
+            and download not in seen
+            and outcome.get("downloadId") == download
+            and outcome["eventType"]
+            == ("downloadFolderImported" if final else "downloadFailed")
+            and stamp(grab) <= stamp(outcome),
+            ambiguous,
+        )
+        seen.add(download)
+        data = grab.get("data") or {}
+        if failed_at is None:
+            require(
+                proof["started"] <= stamp(grab) <= proof["ended"],
+                "Protected · grab outside Replay search",
+            )
+            if not final:
+                require(
+                    data.get("releaseSource") == "UserInvokedSearch",
+                    "Protected · unverified initial search",
+                )
+        else:
+            require(
+                data.get("releaseSource") == "Search"
+                and 0 < stamp(grab) - failed_at <= RETRY_HANDOFF_SECONDS,
+                "Protected · unverified automatic retry",
+            )
+        if final:
+            return outcome
+        failed_at = stamp(outcome)
+
+
 def verify_shared_file(job, db, file):
     p = job["provider"]
     proof = db.execute("SELECT * FROM searches WHERE job=?", (job["id"],)).fetchone()
@@ -515,22 +576,11 @@ def verify_shared_file(job, db, file):
         if r.get("episodeId" if tv else "movieId") == target
         and datetime.fromisoformat(r["date"]).timestamp() >= job["created"]
     ]
-    grabs = [r for r in events if r["eventType"] == "grabbed"]
-    imports = [r for r in events if r["eventType"] == "downloadFolderImported"]
-    require(
-        len(grabs) == len(imports) == 1,
-        "Protected · missing or ambiguous download history",
-    )
-    grab, imported = grabs[0], imports[0]
-    when = datetime.fromisoformat(grab["date"]).timestamp()
+    imported = verified_import(events, proof)
     data = imported["data"]
     original = remote / Path(file["path"]).relative_to(local)
     require(
-        proof["started"] <= when <= proof["ended"]
-        and when <= datetime.fromisoformat(imported["date"]).timestamp()
-        and grab.get("downloadId")
-        and grab["downloadId"] == imported.get("downloadId")
-        and str(data.get("fileId")) == str(file["file_id"])
+        str(data.get("fileId")) == str(file["file_id"])
         and data.get("importedPath") == str(original),
         "Protected · import does not match Replay search",
     )
