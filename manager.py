@@ -28,7 +28,7 @@ DEFAULT = {
     "movie": "off",
     "hours": 48,
     "grace": 48,
-    "daily": 3,
+    "daily": 0,
     "budget": 500,
     "series_quality": 1,
     "movie_quality": 1,
@@ -464,12 +464,16 @@ def request_once(db, key, tid):
 
 
 def at_limit(db, cfg, now):
-    return (
-        db.execute(
+    if (
+        cfg["daily"]
+        and db.execute(
             "SELECT count(*) FROM jobs WHERE created>=?", (now // 86400 * 86400,)
         ).fetchone()[0]
         >= cfg["daily"]
-        or db.execute("SELECT coalesce(sum(size),0) FROM jobs").fetchone()[0]
+    ):
+        return True
+    return (
+        db.execute("SELECT coalesce(sum(size),0) FROM jobs").fetchone()[0]
         >= cfg["budget"] * 10**9
     )
 

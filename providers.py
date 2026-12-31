@@ -330,17 +330,19 @@ def parent(job, db, create=False):
 
 
 def episode(obj, job, wait=False):
-    episodes = api("sonarr", "GET", "/episode", seriesId=obj["id"])
-    for _ in range(5):
-        if not wait or episodes:
-            break
-        time.sleep(2)
+    # Sonarr can return a partial episode list while importing a new series.
+    for attempt in range(16 if wait else 1):
+        if attempt:
+            time.sleep(2)
         episodes = api("sonarr", "GET", "/episode", seriesId=obj["id"])
-    hits = [
-        e
-        for e in episodes
-        if e["seasonNumber"] == job["season"] and e["episodeNumber"] == job["episode"]
-    ]
+        hits = [
+            e
+            for e in episodes
+            if e["seasonNumber"] == job["season"]
+            and e["episodeNumber"] == job["episode"]
+        ]
+        if hits:
+            break
     require(
         len(hits) == 1 and not hits[0]["monitored"], "Episode unavailable or monitored"
     )

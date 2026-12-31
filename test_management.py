@@ -79,6 +79,44 @@ class Management(TestCase):
         self.assertEqual(http.post("/manage", data=data).status_code, 303)
         self.assertEqual(m.settings(self.db)["channels"], ["b", "c"])
 
+    def test_unlimited_daily_still_enforces_storage(self):
+        http = signed_in()
+        data = dict(
+            self.cfg,
+            csrf=token(http),
+            channels="a",
+            mapping="{}",
+            series="off",
+            movie="off",
+            daily=0,
+        )
+        self.assertEqual(http.post("/manage", data=data).status_code, 303)
+        cfg = m.settings(self.db)
+        self.assertEqual(cfg["daily"], 0)
+        self.assertIn(b"no daily limit", http.get("/settings").data)
+        self.db.executemany(
+            "INSERT INTO jobs(created,size) VALUES(?,0)", [(self.now,)] * 501
+        )
+        self.assertFalse(m.at_limit(self.db, cfg, self.now))
+        self.assertTrue(m.at_limit(self.db, dict(cfg, daily=500), self.now))
+        self.db.execute(
+            "INSERT INTO jobs(created,size) VALUES(?,?)",
+            (self.now, cfg["budget"] * 10**9),
+        )
+        self.assertTrue(m.at_limit(self.db, cfg, self.now))
+
+    def test_wait_for_target_episode_when_sonarr_returns_partial_list(self):
+        ep = dict(seasonNumber=1, episodeNumber=5, monitored=False)
+        with (
+            patch.object(
+                providers, "api", side_effect=[[dict(ep, episodeNumber=2)], [ep]]
+            ),
+            patch.object(time, "sleep"),
+        ):
+            self.assertEqual(
+                providers.episode({"id": 1}, dict(season=1, episode=5), wait=True), ep
+            )
+
     def test_action_feedback(self):
         http = signed_in()
         response = http.post("/manage", data={"csrf": token(http), "refresh": ""})

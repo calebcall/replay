@@ -65,7 +65,7 @@ lookup.oninput=()=>{
 <div class="fields">{% for k,opts in options.items() %}<label>{{'TV shows' if k=='series' else 'Movies'}}<select name="{{k}}">{% for opt in opts %}<option value="{{opt}}" {{'disabled' if opt!="off" and not configured(opt)}} {{'selected' if cfg[k]==opt and (opt=='off' or configured(opt))}}>{{opt|capitalize}}</option>{% endfor %}</select></label>{% endfor %}</div>
 {% for provider,status in report.get('providers',{}).items() %}<div class="line"><b>{{provider|capitalize}}</b><small>{{status}}</small></div>{% endfor %}
 </div></section>
-<section class="setting"><div><h2>Request limits</h2></div><div>
+<section class="setting"><div><h2>Request limits</h2><p>Set requests per UTC day to <strong>0</strong> for no daily limit. The storage limit still applies.</p></div><div>
 <div class="fields">{% for k,title in [('hours','Lookahead · hours'),('grace','Retention · hours'),('daily','Requests per UTC day'),('budget','Storage limit · GB')] %}<label>{{title}}<input name="{{k}}" type="number" required min="{{limits[k][0]}}" max="{{limits[k][1]}}" value="{{cfg[k]}}"></label>{% endfor %}</div>
 </div></section>
 <section class="setting"><div><h2>Title matching</h2><p>Replay uses confident matches automatically when requests are on. Resolve uncertain matches in <a href="./requests#missing">Missing media</a>.</p></div>
