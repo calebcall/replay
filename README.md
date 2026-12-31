@@ -1,6 +1,6 @@
 # Replay
 
-Replay turns a broadcast TV schedule into live channels for [Silo](https://github.com/Silo-Server/silo-server). It reads an XMLTV guide, matches listings to your movies and episodes, and streams your files on a shared timeline. Everyone tuning in sees the same point in the programme.
+Replay turns a broadcast TV schedule into live channels for [Silo](https://github.com/Silo-Server/silo-server). It reads an XMLTV guide, matches listings to your movies and episodes, and streams your files on a shared timeline. Everyone tuning in sees the same point in the program.
 
 ![Replay TV guide with sample channels, a bonus episode and an upcoming substitute](docs/images/guide.png)
 
@@ -83,7 +83,7 @@ Run the command for your installation method from the folder containing `compose
 
 Open your `BASE_URL` in a browser and create an administrator account with a password of at least 12 characters. An empty guide is expected.
 
-### 4. Connect your programme guide
+### 4. Connect your program guide
 
 1. Open **Providers → XMLTV**.
 2. Enter your guide provider’s HTTP or HTTPS URL. For a local file, place it in the `config/` folder beside `compose.yaml` and enter `/app/config/guide.xml` or `/app/config/guide.xml.gz`.
@@ -111,7 +111,7 @@ For LAN addresses, enable **Allow private network addresses** on both sources. R
 
 Under **Settings → Playback timing**, Replay defaults to playing consecutive episodes back to back. Four 22-minute episodes in a two-hour block leave room for a fifth episode and ten minutes off air. The next show starts on schedule. The exported guide reflects actual playback.
 
-Choose **Daily resync** to carry saved time across show changes until a local time you choose. Select a channel name in the guide to configure substitutes for missing programmes.
+Choose **Daily resync** to carry saved time across show changes until a local time you choose. Select a channel name in the guide to configure substitutes for missing programs.
 
 ## Optional requests
 

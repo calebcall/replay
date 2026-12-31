@@ -24,7 +24,7 @@ For air-date names, absolute numbering, or matches that depend on Silo metadata,
 
 ## Interactive guide and playback rules
 
-Open the guide at the service root. Select a programme for its original listing, substitute details, a short preview from the beginning of the file, or a one-time request for an eligible missing episode or movie. Requests require a verified provider ID. Search and availability filters show upcoming listings across the current guide. Coverage uses the playback timeline, with idle time counted separately from playable files.
+Open the guide at the service root. Select a program for its original listing, substitute details, a short preview from the beginning of the file, or a one-time request for an eligible missing episode or movie. Requests require a verified provider ID. Search and availability filters show upcoming listings across the current guide. Coverage uses the playback timeline, with idle time counted separately from playable files.
 
 In file mode, select a channel name to set its fallback rule. By default a missing episode can use another local episode of the same series. This includes verified Sonarr downloads managed by Replay, even when those episodes have no upcoming airing of their own. Replay prefers the same season and protects scheduled substitutes from cleanup. The optional channel rule also allows reruns from that channel's matched listings of the same type and scheduled duration. Choose No substitute to disable substitutions. Unidentified and ambiguous listings use the selected filler. The XMLTV export describes what plays. Substitutes never count as exact coverage or remove the original from request planning.
 
@@ -34,10 +34,10 @@ Select channels in Settings. Configure the XMLTV URL and refresh interval in Pro
 
 Choose a schedule under **Settings → Playback timing**. The stream, Replay guide and XMLTV export use the same timeline. Requests and retention still follow the source listings.
 
-- **Bonus episodes** (default) plays consecutive episodes back to back. After each airing, Replay checks the saved time against up to eight nearby local episodes of that series, preferring the same season and excluding scheduled files. It reserves time for the remaining programmes and starts the next show on schedule.
+- **Bonus episodes** (default) plays consecutive episodes back to back. After each airing, Replay checks the saved time against up to eight nearby local episodes of that series, preferring the same season and excluding scheduled files. It reserves time for the remaining programs and starts the next show on schedule.
 - **Daily resync** carries unused time across series changes. Pick a local time and time zone (initially midnight UTC). Replay realigns at the first broadcast start at or after that time. Movies play in sequence. Missing listings and guide gaps contribute time for bonuses. Replay prefers unused episodes from series already played that day on the channel, including verified Sonarr imports. It can reuse scheduled episodes with a two-hour buffer around other plays. If no full episode fits, the remaining time stays off air before resync. A channel without playable series may still have long gaps.
 - **Back to back** keeps the show boundaries and skips bonus episodes.
-- **Original broadcast starts** keeps each programme at its listed start.
+- **Original broadcast starts** keeps each program at its listed start.
 
 Four 22-minute episodes in two hours can fit a fifth episode and leave ten minutes off air. Replay never requests bonus files or inserts ads. Block tails stay off air even when station clips are configured. Refreshing the guide keeps an active episode in place. Restarting the service rebuilds timing from the remaining listings.
 
@@ -52,11 +52,11 @@ Mount approved clips read-only under `/app/data/filler`. Open Settings → Broad
 
 In file mode, choose **Smart** on a station to try the same season first, then other seasons. If those fail, Replay considers exact matches across stations and the mounted libraries indexed by shared Sonarr and Radarr instances. It reads their catalogs only for missing Smart slots, even when automatic requests are disabled. This uses the existing provider URL, key, root and shared settings. A provider outage leaves guide matches available. A title does not have to appear anywhere in the guide.
 
-Candidates must share a programme type and genre. XMLTV sitcoms can also use Sonarr comedies, filtering out animation and children’s programming for live-action slots. It favors genre overlap, episodes aired least recently, similar years and a close runtime. When the scheduled US rating is recognized, cross-show picks need a recognized rating at or below it. Same-show episodes from filenames lack ratings, so this feature cannot enforce parental controls.
+Candidates must share a program type and genre. XMLTV sitcoms can also use Sonarr comedies, filtering out animation and children’s programming for live-action slots. It favors genre overlap, episodes aired least recently, similar years and a close runtime. When the scheduled US rating is recognized, cross-show picks need a recognized rating at or below it. Same-show episodes from filenames lack ratings, so this feature cannot enforce parental controls.
 
 Each smart pick must run for 60–100% of its slot. Replay uses measured file runtimes from Sonarr or Radarr where available. It checks the mounted path and file size before selection. Missing measurements use FFprobe, cached by path, size and modification time. Files outside the configured roots, symlinks, specials and combined episode files are excluded from the expanded pool. It checks up to eight new candidates per slot and 128 per refresh. An unknown duration disqualifies a file. A two-hour gap protects against repeats on the station, including upcoming exact matches. Recent history is held in memory and resets on restart. If no candidate qualifies, the station uses its break setting.
 
-Choose **Station name** for a corner label or **Station name and Now / Next** for a six-second banner when playback starts or viewers tune in. The banner uses what actually plays and only names the next programme when the adjacent slot has playable media. Preview a programme in the guide to check the graphics.
+Choose **Station name** for a corner label or **Station name and Now / Next** for a six-second banner when playback starts or viewers tune in. The banner uses what actually plays and only names the next program when the adjacent slot has playable media. Preview a program in the guide to check the graphics.
 
 ## Requests and storage
 
