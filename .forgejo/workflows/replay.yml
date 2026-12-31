@@ -6,11 +6,16 @@ on:
 
 jobs:
   publish:
-    if: forgejo.ref == 'refs/heads/main' && forgejo.repository == 'caleb/replay'
+    if: forgejo.ref == 'refs/heads/main' && !forgejo.event.repository.fork
     runs-on: host
     steps:
       - name: Build and test the exact revision, then publish
         env:
+          SERVER_URL: ${{ forgejo.server_url }}
+          REPOSITORY: ${{ forgejo.repository }}
+          REGISTRY: ${{ vars.REGISTRY }}
+          IMAGE_REPOSITORY: ${{ vars.IMAGE_REPOSITORY }}
+          REGISTRY_USERNAME: ${{ vars.REGISTRY_USERNAME }}
           REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
           REVISION: ${{ forgejo.sha }}
         run: |
@@ -20,7 +25,8 @@ jobs:
           trap 'rm -rf "$dir"' EXIT
           cd "$dir"
           git init -q
-          git remote add origin https://git.spammyhagar.com/caleb/replay.git
+          export SOURCE_URL="${SERVER_URL%/}/$REPOSITORY"
+          git remote add origin "$SOURCE_URL.git"
           export GIT_TERMINAL_PROMPT=0
           git fetch -q --depth=1 origin "$REVISION"
           git checkout -q --detach FETCH_HEAD
