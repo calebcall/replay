@@ -6,7 +6,7 @@
 <body>
 {% set page='guide' %}{% include 'nav.html' %}
 <main class="live-guide">
-{% if error %}<p class="warn">Guide refresh failed ({{error}}). Showing the last available schedule.</p>{% elif needs_channels %}<p><a href="./settings#channels-section">Select guide channels</a> to start matching your listings.</p>{% elif not rows %}<p>Preparing the lineup… <a href="./">Reload</a></p>{% endif %}
+{% if error %}<p class="warn">Guide refresh failed ({{error}}). Showing the last available schedule.</p>{% elif needs_provider %}<p><a href="./providers#xmltv">Connect an XMLTV guide</a> to start adding channels.</p>{% elif needs_channels %}<p><a href="./settings#channels-section">Select guide channels</a> to start matching your listings.</p>{% elif not rows %}<p>Preparing the lineup… <a href="./">Reload</a></p>{% endif %}
 {% macro star() %}<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l3 6.5 7 1-5 5 1.2 7L12 18l-6.2 3.5 1.2-7-5-5 7-1z"/></svg>{% endmacro %}
 <div class="live-title row">
 <div><h1>Live</h1><div class="stamp"><strong id="date"></strong> · {{rows|length}} channels <span id="zone"></span></div></div>
@@ -63,10 +63,10 @@ data-number="{% if s.season %}S{{s.season}} E{{s.episode}}{% elif s.year %}{{s.y
 <form id="policy" method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="alternate"><label>When the scheduled file is missing<select name="mode"><option value="off">No substitute</option><option value="series">Another episode of this show</option><option value="channel">Same show, then a channel rerun</option><option value="smart">Smart · same show, then similar programming</option></select></label><label>When nothing matches or playback ends early<select name="fill"><option value="off">Off-air card</option><option value="ident">Station ID and up next</option><option value="clips">Filler clips</option></select></label><label>On-screen graphics<select name="branding"><option value="none">None</option><option value="station">Station name</option><option value="full">Station name and Now / Next</option></select></label><a href="./settings#filler">Choose filler clips ↗</a><p>Smart uses measured runtimes and shared genres across the guide and mounted Sonarr and Radarr libraries, with a two-hour repeat guard. Playback stops at the next scheduled boundary. Short files use the channel’s filler setting.</p><button>Save playback rule</button></form>
 <a id="live">Open channel stream ↗</a></dialog>
 </div></section>
-<div class="coverage"><a href="./settings#channels-section">Manage channels</a><span id="stamp">{{hours}} hours · {% if demo %}Demo · {% endif %}{% if updated %}Updated <time data-t="{{updated}}"></time>{% endif %}</span><span><b>{{(100*exact/total)|round|int}}%</b> exact coverage</span><span><b>{{(100*(exact+filled)/total)|round|int}}%</b> playable with substitutes</span><a href="./coverage.json">Coverage JSON ↗</a></div>
+<div class="coverage"><a href="./settings#channels-section">Manage channels</a><span id="stamp">{{hours}} hours · {% if updated %}Updated <time data-t="{{updated}}"></time>{% endif %}</span><span><b>{{(100*exact/total)|round|int}}%</b> exact coverage</span><span><b>{{(100*(exact+filled)/total)|round|int}}%</b> playable with substitutes</span><a href="./coverage.json">Coverage JSON ↗</a></div>
 </main>
 <dialog id="links"><button class="close" aria-label="Close">×</button><h2>Connect to Silo</h2><p>Use these URLs for your Live TV playlist and guide.</p>
 {% for label,url in [('M3U playlist','channels.m3u'),('XMLTV guide','guide.xml')] %}<label>{{label}}<input readonly onclick="this.select()" value="{{base}}/{{url}}"></label>{% endfor %}</dialog>
-<script>const csrf={{session.csrf|tojson}}, serverNow={{now}}, demo={{demo|tojson}}, editable={{(admin and files and not demo)|tojson}};
+<script>const csrf={{session.csrf|tojson}}, serverNow={{now}}, editable={{(admin and files)|tojson}};
 {% include 'title-match.js' %}
 {% include 'guide.js' %}</script></body></html>

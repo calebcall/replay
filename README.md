@@ -2,9 +2,9 @@
 
 Replay creates live MPEG-TS channels from XMLTV schedules and files in a Silo library. It can match files directly or use the Silo v2 Requests and Catalog endpoints. There is no server plugin. This is an experimental implementation targeting Silo Server revision 878cd81.
 
-## Try the demo
+## Getting started
 
-Run `docker compose up -d --build` with Docker Compose 2.24 or later. Without a .env file the monitor is at http://127.0.0.1:8787/. Signal Lab loops a generated one-minute test file. Relay Two alternates that file with an off-air slate. Both use silent AAC audio. Open /channels.m3u in VLC. The dashboard's stream links are direct continuous MPEG-TS URLs for media players. Stop with `docker compose down`. Leave the state volume intact to retain request history.
+Run `docker compose up -d --build` with Docker Compose 2.24 or later. Open http://127.0.0.1:8787/ to create the administrator. The guide and playlist start empty. Connect an XMLTV source and select channels to publish them. Stop with `docker compose down`. Leave the state volume intact to retain request history.
 
 ## Connect one channel
 

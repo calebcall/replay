@@ -43,133 +43,75 @@ def xmltime(t):
     return datetime.fromtimestamp(t, UTC).strftime("%Y%m%d%H%M%S +0000")
 
 
-def demo(now):
-    path = DATA / "sample.mp4"
-    if not path.exists():
-        tmp = DATA / "sample.tmp.mp4"
-        subprocess.run(
-            [
-                "ffmpeg",
-                "-loglevel",
-                "error",
-                "-y",
-                "-f",
-                "lavfi",
-                "-i",
-                "testsrc2=size=640x360:rate=25",
-                "-vf",
-                "drawtext=text='REPLAY   /   TEST SIGNAL':fontsize=24:fontcolor=white:box=1:boxcolor=black:boxborderw=12:x=32:y=h-60",
-                "-t",
-                "60",
-                "-c:v",
-                "libx264",
-                "-threads",
-                "2",
-                "-preset",
-                "veryfast",
-                str(tmp),
-            ],
-            check=True,
-        )
-        tmp.replace(path)
-    tv = ET.Element("tv")
-    for key, name in [("signal", "Signal Lab"), ("relay", "Relay Two")]:
-        ET.SubElement(ET.SubElement(tv, "channel", id=key), "display-name").text = name
-        for i in range(12):
-            start = now // 60 * 60 + i * 60
-            p = ET.SubElement(
-                tv,
-                "programme",
-                channel=key,
-                start=xmltime(start),
-                stop=xmltime(start + 60),
-            )
-            ET.SubElement(p, "title").text = (
-                "Signal Test"
-                if key == "signal" or start // 60 % 2
-                else "Missing Sample"
-            )
-            ET.SubElement(
-                p, "episode-num", system="xmltv_ns"
-            ).text = f"0.{start // 60 % 12}."
-    result = parse(tv, now, set())
-    for ch in result.values():
-        for s in ch["slots"]:
-            if s["title"] == "Signal Test":
-                s.update(path=str(path), status="Ready")
-            else:
-                s["status"] = "Proposed"
-    return result
-
-
 def refresh():
     global snapshot, problem, updated, active_hours, catalog
     DATA.mkdir(exist_ok=True, parents=True)
     while True:
         connections.snapshot()
         source = connections.get("XMLTV", "")
+        if not source:
+            snapshot, catalog, updated, problem = {}, {}, int(time.time()), ""
+            controls.wake.wait()
+            controls.wake.clear()
+            continue
+        interval = 1800
         try:
-            interval = 1800 if source else 60
             now = int(time.time())
-            if source:
-                with closing(manager.connect()) as db:
-                    cfg = manager.settings(db)
-                    rules = manager.load(db, "alternates", {})
-                    interval = manager.load(db, "refresh_seconds", interval)
-                feed = read_feed(source)
-                catalog = {
-                    c.get("id"): c.findtext("display-name", c.get("id"))
-                    for c in feed.findall("channel")
-                    if c.get("id")
-                }
-                result = (
-                    parse(feed, now, set(cfg["channels"]), cfg["hours"])
-                    if cfg["channels"]
-                    else {}
+            with closing(manager.connect()) as db:
+                cfg = manager.settings(db)
+                rules = manager.load(db, "alternates", {})
+                interval = manager.load(db, "refresh_seconds", interval)
+            feed = read_feed(source)
+            catalog = {
+                c.get("id"): c.findtext("display-name", c.get("id"))
+                for c in feed.findall("channel")
+                if c.get("id")
+            }
+            result = (
+                parse(feed, now, set(cfg["channels"]), cfg["hours"])
+                if cfg["channels"]
+                else {}
+            )
+            del feed
+            if not cfg["channels"]:
+                snapshot, updated, problem = {}, now, ""
+                controls.wake.wait(interval)
+                controls.wake.clear()
+                continue
+            if not result:
+                raise ValueError("No valid upcoming slots")
+            slots = [s for ch in result.values() for s in ch["slots"]]
+            files = connections.get("MATCH_MODE", "files") == "files"
+            silo = Library(Path("/media"), slots) if files else Silo()
+            if not files:
+                silo.pins.update(
+                    {k: v["tmdb"] for k, v in cfg["mapping"].items() if "tmdb" in v}
                 )
-                del feed
-                if not cfg["channels"]:
-                    snapshot, updated, problem = {}, now, ""
-                    controls.wake.wait(interval)
-                    controls.wake.clear()
-                    continue
-                if not result:
-                    raise ValueError("No valid upcoming slots")
-                slots = [s for ch in result.values() for s in ch["slots"]]
-                files = connections.get("MATCH_MODE", "files") == "files"
-                silo = Library(Path("/media"), slots) if files else Silo()
-                if not files:
-                    silo.pins.update(
-                        {k: v["tmdb"] for k, v in cfg["mapping"].items() if "tmdb" in v}
-                    )
-                failures = 0
-                for s in slots:
-                    try:
-                        silo.resolve(s)
-                    except requests.HTTPError as e:
-                        if e.response.status_code not in (404, 409, 422):
-                            raise
-                        s["status"] = f"Silo {e.response.status_code}"
-                        failures += 1
-                if files:
-                    schedule_alternates(
-                        result,
-                        silo,
-                        rules,
-                        snapshot,
-                        now,
-                        catalog_pool.load(result, rules),
-                    )
-                with closing(manager.connect()) as db:
-                    manager.run(db, result, cfg, now, not failures)
-                active_hours = cfg["hours"]
-            else:
-                result = demo(now)
+            failures = 0
+            for s in slots:
+                try:
+                    silo.resolve(s)
+                except requests.HTTPError as e:
+                    if e.response.status_code not in (404, 409, 422):
+                        raise
+                    s["status"] = f"Silo {e.response.status_code}"
+                    failures += 1
+            if files:
+                schedule_alternates(
+                    result,
+                    silo,
+                    rules,
+                    snapshot,
+                    now,
+                    catalog_pool.load(result, rules),
+                )
+            with closing(manager.connect()) as db:
+                manager.run(db, result, cfg, now, not failures)
+            active_hours = cfg["hours"]
             with closing(manager.connect()) as db:
                 filler.apply(result, filler.settings(db))
             snapshot, updated, problem = result, int(time.time()), ""
-            if source:
-                title_lookup.pending.set()
+            title_lookup.pending.set()
         except Exception as exc:
             problem = type(exc).__name__
             if isinstance(exc, requests.HTTPError):
@@ -190,7 +132,7 @@ def refresh():
         while not controls.wake.wait(min(60, max(0, deadline - time.monotonic()))):
             if time.monotonic() >= deadline:
                 break
-            if source and snapshot and not problem:
+            if snapshot and not problem:
                 try:
                     with closing(manager.connect()) as db:
                         manager.poll_imports(db, snapshot, int(time.time()))
@@ -249,7 +191,7 @@ def home():
         files=connections.get("MATCH_MODE", "files") == "files",
         error=problem,
         needs_channels=bool(connections.get("XMLTV")) and not cfg["channels"],
-        demo=not connections.get("XMLTV", ""),
+        needs_provider=not connections.get("XMLTV"),
         base=base,
         auto=connections.get("XMLTV", "") and connections.get("AUTO_REQUEST") == "true",
         updated=updated,
@@ -298,21 +240,27 @@ def preview(key, start):
         capacity.release()
 
 
+def lineup_ready(current):
+    # A successful empty refresh is valid. Keep signaling startup and feed failures.
+    return bool(current) or (bool(updated) and not problem)
+
+
 @app.get("/coverage.json")
 def report():
     return {
         "updated": updated,
         "error": problem,
         "channels": coverage(snapshot, updated, active_hours),
-    }, 200 if snapshot else 503
+    }, 200 if lineup_ready(snapshot) else 503
 
 
 @app.get("/channels.m3u")
 def playlist():
-    if not snapshot:
+    current = snapshot
+    if not lineup_ready(current):
         abort(503)
     lines = [f'#EXTM3U url-tvg="{base}/guide.xml"']
-    for key, ch in snapshot.items():
+    for key, ch in current.items():
         lines += [
             f'#EXTINF:-1 tvg-id="{key}" group-title="Replay",{ch["name"]}',
             f"{base}/live/{key}.ts",
@@ -324,7 +272,7 @@ def playlist():
 def guide():
     tv = ET.Element("tv")
     current = snapshot
-    if not current:
+    if not lineup_ready(current):
         abort(503)
     for key, ch in current.items():
         ET.SubElement(ET.SubElement(tv, "channel", id=key), "display-name").text = ch[

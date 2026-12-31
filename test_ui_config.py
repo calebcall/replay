@@ -5,6 +5,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
+from xml.etree import ElementTree as ET
 
 import access
 import app
@@ -22,6 +23,36 @@ class ConfigTests(TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(manager, "DATA", self.root))
         self.enterContext(patch.dict(os.environ, {}, clear=True))
+
+    def test_unconfigured_lineup_is_empty(self):
+        integrations.restore()
+        client = signed_in()
+        for name, value in (
+            ("snapshot", {"old": {}}),
+            ("catalog", {"old": "Old"}),
+            ("updated", 0),
+            ("problem", "previous failure"),
+            ("DATA", self.root),
+        ):
+            self.enterContext(patch.object(app, name, value))
+        with (
+            patch.object(app.controls.wake, "wait", side_effect=StopIteration),
+            patch.object(app.subprocess, "run") as run,
+        ):
+            with self.assertRaises(StopIteration):
+                app.refresh()
+            run.assert_not_called()
+        self.assertEqual(app.catalog, {})
+        self.assertEqual(client.get("/coverage.json").json["channels"], [])
+        self.assertIn(b"./providers#xmltv", client.get("/").data)
+        playlist = client.get("/channels.m3u")
+        self.assertEqual(playlist.status_code, 200)
+        self.assertTrue(playlist.data.startswith(b"#EXTM3U"))
+        self.assertNotIn(b"#EXTINF", playlist.data)
+        self.assertEqual(list(ET.fromstring(client.get("/guide.xml").data)), [])
+        self.assertEqual(client.get("/live/signal.ts").status_code, 404)
+        app.problem = "Invalid feed"
+        self.assertEqual(client.get("/guide.xml").status_code, 503)
 
     def test_upgrade(self):
         os.environ.update(

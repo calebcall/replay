@@ -11,7 +11,7 @@ const day = (t) =>
     month: "long",
     day: "numeric",
   });
-const unit = demo ? 60 : 1800,
+const unit = 1800,
   origin = Math.floor(serverNow / unit) * unit;
 const limit = blocks.reduce(
   (end, b) => Math.max(end, +b.dataset.end),
@@ -99,7 +99,7 @@ function refreshTime() {
     const target = new Date(today);
     target.setHours(hour, 0, 0, 0);
     const t = target.getTime() / 1000;
-    $(id).hidden = demo || (id !== "tomorrow" && hour >= 24) || t >= limit;
+    $(id).hidden = (id !== "tomorrow" && hour >= 24) || t >= limit;
     if (id !== "tomorrow") $(id).textContent = clock(t);
     $(id).onclick = () => jump((t - origin) / unit);
   }
