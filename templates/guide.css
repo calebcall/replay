@@ -820,9 +820,27 @@ code {
 .admin .row {
   gap: 12px;
 }
-#history .row {
+#history .row,
+#cleanup-files {
   justify-content: flex-start;
   margin: var(--field-gap) 0;
+}
+#cleanup-files {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--field-gap);
+}
+#cleanup-files button:disabled {
+  color: var(--quiet);
+  cursor: not-allowed;
+}
+@media (max-width: 560px) {
+  #history .line {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--field-gap);
+  }
 }
 .line form {
   display: flex;
