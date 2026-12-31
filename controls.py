@@ -7,6 +7,7 @@ from contextlib import closing
 
 from flask import abort, redirect, render_template, request
 
+import filler
 import manager
 import providers
 import requests
@@ -28,6 +29,24 @@ def register(app):
                     ).hexdigest(),
                 ):
                     abort(403, "A valid Rewind management key is required.")
+                if "filler" in request.form:
+                    config = filler.settings(db)
+                    files = filler.available()
+                    if request.form["filler"] == "save":
+                        refs = list(dict.fromkeys(request.form.getlist("clip")))
+                        if len(refs) > 40 or any(ref not in files for ref in refs):
+                            abort(400, "Choose up to 40 available clips.")
+                        config["clips"] = refs
+                        manager.save(db, "filler", config)
+                        wake.set()
+                        return redirect("./?saved=1", 303)
+                    return (
+                        render_template(
+                            "filler.html", files=files, selected=config["clips"]
+                        ),
+                        200,
+                        {"Cache-Control": "no-store"},
+                    )
                 if "once" in request.form:
                     try:
                         manager.request_once(
@@ -52,6 +71,13 @@ def register(app):
                         "channel",
                     ):
                         abort(400)
+                    if "fill" in request.form:
+                        fill = request.form["fill"]
+                        if fill not in ("off", "ident", "clips"):
+                            abort(400)
+                        config = filler.settings(db)
+                        config["fill"][channel] = fill
+                        manager.save(db, "filler", config)
                     rules = manager.load(db, "alternates", {})
                     rules[channel] = mode
                     manager.save(db, "alternates", rules)

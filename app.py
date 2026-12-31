@@ -14,7 +14,7 @@ from waitress import serve
 
 import controls
 import manager
-import studio
+import filler
 from library import Library, coverage, playback, schedule_alternates
 from lineup import DATA, SOURCE, Silo, env, parse, read_feed
 
@@ -23,24 +23,6 @@ controls.register(app)
 active_hours = 48
 base = env.get("BASE_URL", "http://127.0.0.1:8787").rstrip("/")
 snapshot = {}
-source_channels = {}
-schedule_lock = threading.Lock()
-
-
-def rebuild(channels=None):
-    global source_channels, snapshot
-    with schedule_lock, closing(manager.connect()) as db:
-        original = source_channels if channels is None else channels
-        combined = studio.compose(
-            original, manager.load(db, "studio", {}), int(time.time()), active_hours
-        )
-        source_channels, snapshot = original, combined
-
-
-studio.register(
-    app, lambda: {k: ch["name"] for k, ch in source_channels.items()}, rebuild
-)
-
 problem = ""
 updated = 0
 catalog = {}
@@ -113,10 +95,6 @@ def demo(now):
 def refresh():
     global snapshot, problem, updated, active_hours, catalog
     DATA.mkdir(exist_ok=True, parents=True)
-    # A stored local lineup remains playable while the remote feed loads.
-    with closing(manager.connect()) as db:
-        active_hours = manager.settings(db)["hours"]
-    rebuild()
     while True:
         try:
             interval = (
@@ -161,8 +139,9 @@ def refresh():
                 active_hours = cfg["hours"]
             else:
                 result = demo(now)
-            rebuild(result)
-            updated, problem = int(time.time()), ""
+            with closing(manager.connect()) as db:
+                filler.apply(result, filler.settings(db))
+            snapshot, updated, problem = result, int(time.time()), ""
         except Exception as exc:
             problem = type(exc).__name__
             if isinstance(exc, requests.HTTPError):
@@ -177,7 +156,6 @@ def refresh():
                     manager.save(db, "report", dict(report, healthy=False))
             except Exception:
                 logging.error("Cannot update scan status")
-            rebuild()
         deadline = time.monotonic() + interval
         while not controls.wake.wait(min(60, max(0, deadline - time.monotonic()))):
             if time.monotonic() >= deadline:
@@ -185,7 +163,7 @@ def refresh():
             if SOURCE and snapshot and not problem:
                 try:
                     with closing(manager.connect()) as db:
-                        manager.poll_imports(db, source_channels, int(time.time()))
+                        manager.poll_imports(db, snapshot, int(time.time()))
                 except Exception:
                     logging.error("Unable to check pending imports")
         controls.wake.clear()
@@ -211,7 +189,6 @@ def home():
         rows.append(
             dict(
                 key=key,
-                custom=ch.get("custom", False),
                 filler=ch.get("filler", "off"),
                 name=ch["name"],
                 slots=slots,
@@ -326,16 +303,6 @@ def guide():
                 start=xmltime(s["start"]),
                 stop=xmltime(s["end"]),
             )
-            if s.get("cut", s["end"]) < s["end"] and s["path"]:
-                p.set("stop", xmltime(s["cut"]))
-                br = ET.SubElement(
-                    tv,
-                    "programme",
-                    channel=key,
-                    start=xmltime(s["cut"]),
-                    stop=xmltime(s["end"]),
-                )
-                ET.SubElement(br, "title").text = break_title(ch)
             s = playback(s)
             ET.SubElement(p, "title").text = (
                 s["title"] if s["path"] else break_title(ch)
@@ -464,19 +431,13 @@ def stream(key):
             if active
             else min(now + 30, slot["start"] if slot else now + 30)
         )
-        cut = slot.get("cut", end) if active else end
-        path = (
-            playback(slot)["path"]
-            if active and now < cut and slot["start"] != exhausted
-            else None
-        )
+        path = playback(slot)["path"] if active and slot["start"] != exhausted else None
         ident = None
         loop = False
         seek = 0
         if path:
             exhausted = slot["start"]
             seek = now - slot["start"]
-            end = cut
         elif channel.get("filler", "off") != "off":
             clips = channel.get("clips", [])
             token = slot["start"] if slot else 0

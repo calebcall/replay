@@ -1,0 +1,86 @@
+import hashlib
+import os
+import tempfile
+from pathlib import Path
+from unittest import TestCase
+from unittest.mock import patch
+from xml.etree import ElementTree as ET
+
+import app
+import filler
+import manager
+
+
+class BroadcastTests(TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(manager, "DATA", root))
+        self.enterContext(patch.object(filler, "DATA", root))
+        self.enterContext(
+            patch.dict(os.environ, ADMIN_SHA256=hashlib.sha256(b"secret").hexdigest())
+        )
+        self.db = manager.connect()
+        self.addCleanup(self.db.close)
+        manager.save(self.db, "config", dict(manager.DEFAULT, channels=["a"]))
+        self.http = app.app.test_client()
+        self.root = root / "filler"
+        self.root.mkdir()
+        (self.root / "clip.mp4").write_bytes(b"test")
+        self.slot = dict(title="Original", start=100, end=200, path=None)
+        self.feed = {"a": dict(name="Station", slots=[self.slot])}
+        self.enterContext(patch.object(app, "snapshot", self.feed))
+
+    def test_only_feed_channels_exported(self):
+        manager.save(
+            self.db,
+            "studio",
+            dict(
+                channels={"custom-old": {"enabled": True}},
+                fill={"a": "clips"},
+                clips=["Filler/clip.mp4"],
+            ),
+        )
+        filler.apply(self.feed, filler.settings(self.db))
+        self.assertEqual(list(self.feed), ["a"])
+        self.assertEqual(self.http.get("/studio").status_code, 404)
+        self.assertEqual(
+            self.http.post("/studio", json={"action": "save"}).status_code, 404
+        )
+        self.assertEqual(self.http.get("/live/custom-old.ts").status_code, 404)
+        playlist = self.http.get("/channels.m3u").data
+        self.assertIn(b"/live/a.ts", playlist)
+        self.assertNotIn(b"custom-old", playlist)
+        xml = ET.fromstring(self.http.get("/guide.xml").data)
+        self.assertEqual([c.get("id") for c in xml.findall("channel")], ["a"])
+        self.assertEqual(xml.findtext("programme/title"), "Intermission")
+        self.assertEqual(xml.find("programme").get("stop"), app.xmltime(200))
+        self.assertEqual(self.slot["title"], "Original")
+        self.assertIsNone(self.slot["path"])
+
+    def test_authenticated_filler_selection(self):
+        self.assertEqual(
+            self.http.post("/manage", data=dict(filler="browse")).status_code, 403
+        )
+        (self.root / "escape.mp4").symlink_to(self.root.parent / "rewind.db")
+        page = self.http.post("/manage", data=dict(filler="browse", password="secret"))
+        self.assertIn(b"clip.mp4", page.data)
+        self.assertNotIn(b"escape.mp4", page.data)
+        for ref, code in [("Filler/../rewind.db", 400), ("Filler/clip.mp4", 303)]:
+            self.assertEqual(
+                self.http.post(
+                    "/manage", data=dict(password="secret", filler="save", clip=ref)
+                ).status_code,
+                code,
+            )
+        self.assertEqual(
+            self.http.post(
+                "/manage",
+                data=dict(
+                    password="secret", alternate="a", mode="series", fill="clips"
+                ),
+            ).status_code,
+            303,
+        )
+        (self.root / "clip.mp4").unlink()
+        filler.apply(self.feed, filler.settings(self.db))
+        self.assertEqual(app.break_title(self.feed["a"]), "Station ID")

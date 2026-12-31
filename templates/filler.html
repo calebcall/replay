@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Broadcast filler · Rewind</title>
+<style>{% include 'guide.css' %}
+main{max-width:720px;padding-bottom:50px}label{display:block;padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}input{accent-color:var(--green);margin-right:8px}button{margin-top:20px;color:var(--green)}
+</style></head><body>
+<main><p><a href="./manage#filler">← Settings</a></p>
+<h1>Broadcast filler</h1>
+<p>Choose up to 40 clips. Channels using clips will loop them until the next scheduled programme. With no clips selected, viewers see the station ID.</p>
+<form method="post" action="./manage">
+{% for ref in files %}<label><input type="checkbox" name="clip" value="{{ref}}" {% if ref in selected %}checked{% endif %}>{{ref[7:]}}</label>
+{% else %}<p>No clips found. Check the read-only filler mount.</p>{% endfor %}
+{% if files %}<label>Management key <input type="password" name="password" required></label>
+<button name="filler" value="save">Save selection</button>{% endif %}
+</form></main></body></html>
