@@ -147,6 +147,23 @@ function openDetail(b) {
       : d.preview
         ? "Available in your library"
         : "Off air · " + d.reason;
+  const custom = station.custom === "1";
+  const filler = {
+    ident: "Station ID",
+    off: "Off-air card",
+    clips: "Filler clips",
+  }[station.fill];
+  if (channel)
+    $("availability").textContent =
+      (custom ? "Custom channel" : $("availability").textContent) +
+      " · " +
+      filler;
+  else if (!d.preview)
+    $("availability").textContent = filler + " · " + d.reason;
+  else if (+d.break)
+    $("availability").textContent += " · " + d.break + "s break · " + filler;
+  $("studioLink").hidden = !channel;
+  $("studioLink").href = custom ? "./studio" : "./studio#filler";
   $("live").href = station.live;
   $("watch").hidden = !d.preview;
   $("watch").onclick = () => {
@@ -162,7 +179,7 @@ function openDetail(b) {
   $("identifier").textContent =
     d.provider === "sonarr" ? "TVDB series ID" : "TMDB movie ID";
   $("pid").value = d.id || "";
-  $("policy").hidden = !channel || !editable;
+  $("policy").hidden = !channel || !editable || custom;
   $("policy").elements.alternate.value = station.id;
   $("policy").elements.mode.value = station.rule;
   $("detail").showModal();

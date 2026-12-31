@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Channel Studio · Rewind</title>
+<style>{% include 'guide.css' %}
+main{max-width:1200px;margin-bottom:80px}.tools,.split,.columns,.line{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.tools{justify-content:space-between}.split{align-items:start}.columns{align-items:stretch}.columns>*,.grow{flex:1;min-width:0}.panel{padding:20px;margin-bottom:16px}aside{width:245px}h2{margin:0 0 14px}label{display:block;color:var(--quiet);font-size:13px}input:not([type=checkbox]),select{display:block;width:100%;margin:5px 0 12px;color:white}.primary{background:var(--green);color:#101c21;border:0;font-weight:650}.wide{width:100%;text-align:left;margin-bottom:6px;overflow-wrap:anywhere}.selected{border-color:var(--green);color:var(--green)}.danger{color:#ff9a9a}.line{flex-wrap:nowrap;border-top:1px solid var(--line);padding:9px 0;gap:6px}.line button{padding:6px 9px}.grow{overflow-wrap:anywhere}.list{max-height:390px;overflow:auto;scrollbar-color:#47566a transparent}.list small{display:block}.eyebrow{font:600 11px system-ui;letter-spacing:1.5px;color:var(--green);margin:12px 0}.row{flex-wrap:wrap}#message{position:sticky;top:8px;z-index:4;background:var(--panel);border-left:3px solid var(--green);padding:12px 16px;margin-bottom:16px}#message:empty{display:none}#unlock{max-width:480px;margin:5vh auto}#unlock h2{font-size:24px}.tab{border:0;background:none;color:var(--quiet)}#shelf{background:#111925;padding:14px;border-radius:10px}#pick{margin-bottom:10px}.line select{width:auto;margin:0}#runtime{color:var(--green)}#clips button{margin-right:8px}
+@media(max-width:850px){aside{width:100%}.split,.columns{display:block}.panel{padding:14px}.line{flex-wrap:wrap}.line .grow{min-width:108px}#shelf{margin-bottom:16px}nav .brand{margin-right:0}}
+</style></head>
+<body><header><nav><a href="./" class="brand"><span style="color:var(--green)">◀◀</span> Rewind</a><a href="./">TV guide</a><a class="active" href="./studio">Studio</a><a href="./manage#settings">Settings</a></nav></header>
+<main>
+<div class="tools"><h1>Channel Studio</h1><button hidden id="lock">Lock studio</button></div>
+<div id="message" role="status"></div>
+<form id="unlock" class="panel"><div class="eyebrow">REWIND / PROGRAMMING</div>
+<h2>Build your own lineup</h2><p>Mix library episodes and movies into a continuous channel. Set up station IDs and filler for the gaps.</p>
+<label>Management key<input id="password" type="password" required autocomplete="current-password"></label><button class="primary">Open studio</button></form>
+<div id="editor" hidden><div class="split">
+<aside class="panel"><button class="primary wide" id="new">＋ New channel</button>
+<div class="eyebrow">MY CHANNELS</div><div id="channels"></div>
+<div class="eyebrow">INTERMISSIONS</div><button class="wide" id="breaks">Guide channel filler</button><button class="wide" id="clips">Filler library</button>
+</aside>
+<div class="grow">
+<section class="panel" id="guide" hidden><h2>Guide channel filler</h2>
+<p>Fill missing slots and the time left when a file ends early. Existing substitutes play first. Each change takes effect for new streams when saved.</p><div id="stations"></div></section>
+<section id="edit" class="panel">
+<div id="options">
+<div class="tools"><h2 id="heading">New channel</h2><label><input id="enabled" type="checkbox" checked> Publish in guide and M3U</label></div>
+<label>Channel name<input id="name" maxlength="60" placeholder="e.g. Office Hours"></label>
+<div class="columns">
+<label>Playback order<select id="order"><option value="order">Playlist order</option><option value="shuffle">Shuffle & repeat</option></select></label>
+<label>Break after each title<select id="gap"><option value="0">No break</option>{% for s in [15,30,60,120,300] %}<option value="{{s}}">{{s}} seconds</option>{% endfor %}</select></label>
+<label>Filler<select id="fill"></select></label></div>
+<p>Titles run in full. Changing the lineup, order or break length restarts the loop. New viewers join in progress.</p></div>
+<div id="clipInfo" hidden><h2>Filler library</h2><p>Select clips from the server’s <code>/app/data/filler</code> directory. Clips rotate between breaks and loop until the next programme. If none are available, Rewind shows a station ID.</p></div>
+<div class="columns">
+<div id="shelf"><div class="eyebrow">LIBRARY</div><div id="filters"><select id="kind" aria-label="Media type"><option value="TVShows">TV shows</option><option>Movies</option></select><input type="search" id="search" placeholder="Find a title" aria-label="Search library"></div>
+<div id="pick" hidden><button id="return">‹ Titles</button> <button id="all">Add all</button></div><div id="results" class="list"></div></div>
+<div><div class="tools"><div class="eyebrow">PLAYLIST</div><small id="runtime"></small></div><div id="queue" class="list"></div></div>
+</div><hr style="border:0;border-top:1px solid var(--line);margin:20px 0">
+<div class="tools"><button class="primary" id="save">Save channel</button><button id="delete" class="danger" hidden>Delete channel</button><a href="./">Open guide ↗</a></div>
+</section></div></div></div>
+</main>
+<script>{% include 'studio.js' %}</script></body></html>

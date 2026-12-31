@@ -35,10 +35,17 @@ with tempfile.TemporaryDirectory() as tmp:
     start = time.time()
     app.snapshot = {
         "check": {
+            "name": "Test Station",
+            "filler": "ident",
             "slots": [
-                dict(start=start + i * 3, end=start + i * 3 + 3, path=p)
+                dict(
+                    title="Test Pattern",
+                    start=start + i * 3,
+                    end=start + i * 3 + 3,
+                    path=p,
+                )
                 for i, p in enumerate([None, media, None])
-            ]
+            ],
         }
     }
     stream = app.stream("check")

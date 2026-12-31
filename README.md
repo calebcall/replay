@@ -85,3 +85,13 @@ Open the guide at the service root. Select a programme for its original listing,
 In file mode, select a channel name to set its fallback rule. By default a missing episode can use another local episode of the same series. The optional channel rule also allows reruns from that channel's matched listings of the same type and scheduled duration. Choose the off-air rule to disable substitutions. Unidentified and ambiguous listings stay off air. Playback returns to the guide at the slot boundary. The XMLTV export describes what plays. Substitutes never count as exact coverage or remove the original from request planning.
 
 Settings lets you search the current XMLTV catalog, select channels and change the refresh interval. The feed location and credentials remain deployment settings. Saving changes requires the management key. Preview and playback share the four-encoder limit.
+
+## Channel Studio
+
+Open `/studio` with the existing management key. Browse TV shows and movies on the read-only media mounts. Choose episodes individually or add an entire series, mix titles, reorder the playlist and choose sequential or shuffled playback. Clear **Publish in guide and M3U** to keep a draft. Published channels use stable IDs. Refresh Silo's playlist and XMLTV guide to discover them.
+
+Rewind measures video runtimes with FFprobe, then repeats the playlist on a shared clock. A shuffle repeats the same shuffled order until the playlist changes. Editing the content, order or break length starts a new cycle. Renaming, changing filler or restarting Rewind preserves the current cycle. Up to 20 channels with 500 items each are supported. Programmes must be at least a minute long.
+
+For pre-rolls and intermissions, mount a directory of approved video clips read-only at `/app/data/filler` (or `filler` under DATA_DIR). Select up to 40 in **Filler library**. Choose station IDs, looping clips or the off-air card for each channel. Clip mode falls back to station IDs when clips are unavailable. Guide channels play substitutes before filler. Custom channels can insert a break of 15 seconds to five minutes after each programme. Changes apply to new streams. XMLTV lists scheduled breaks separately. Early endings use filler until the next boundary.
+
+Only the editor can browse the library. Published media is visible to everyone who can reach the stream or preview endpoints. Removing a channel never removes files. Custom playlists do not generate acquisition or cleanup jobs.

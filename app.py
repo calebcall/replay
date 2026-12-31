@@ -1,4 +1,5 @@
 import logging
+import re
 import subprocess
 import threading
 import time
@@ -13,6 +14,7 @@ from waitress import serve
 
 import controls
 import manager
+import studio
 from library import Library, coverage, playback, schedule_alternates
 from lineup import DATA, SOURCE, Silo, env, parse, read_feed
 
@@ -21,6 +23,24 @@ controls.register(app)
 active_hours = 48
 base = env.get("BASE_URL", "http://127.0.0.1:8787").rstrip("/")
 snapshot = {}
+source_channels = {}
+schedule_lock = threading.Lock()
+
+
+def rebuild(channels=None):
+    global source_channels, snapshot
+    with schedule_lock, closing(manager.connect()) as db:
+        original = source_channels if channels is None else channels
+        combined = studio.compose(
+            original, manager.load(db, "studio", {}), int(time.time()), active_hours
+        )
+        source_channels, snapshot = original, combined
+
+
+studio.register(
+    app, lambda: {k: ch["name"] for k, ch in source_channels.items()}, rebuild
+)
+
 problem = ""
 updated = 0
 catalog = {}
@@ -93,6 +113,10 @@ def demo(now):
 def refresh():
     global snapshot, problem, updated, active_hours, catalog
     DATA.mkdir(exist_ok=True, parents=True)
+    # A stored local lineup remains playable while the remote feed loads.
+    with closing(manager.connect()) as db:
+        active_hours = manager.settings(db)["hours"]
+    rebuild()
     while True:
         try:
             interval = (
@@ -137,7 +161,8 @@ def refresh():
                 active_hours = cfg["hours"]
             else:
                 result = demo(now)
-            snapshot, updated, problem = result, int(time.time()), ""
+            rebuild(result)
+            updated, problem = int(time.time()), ""
         except Exception as exc:
             problem = type(exc).__name__
             if isinstance(exc, requests.HTTPError):
@@ -152,6 +177,7 @@ def refresh():
                     manager.save(db, "report", dict(report, healthy=False))
             except Exception:
                 logging.error("Cannot update scan status")
+            rebuild()
         deadline = time.monotonic() + interval
         while not controls.wake.wait(min(60, max(0, deadline - time.monotonic()))):
             if time.monotonic() >= deadline:
@@ -159,7 +185,7 @@ def refresh():
             if SOURCE and snapshot and not problem:
                 try:
                     with closing(manager.connect()) as db:
-                        manager.poll_imports(db, snapshot, int(time.time()))
+                        manager.poll_imports(db, source_channels, int(time.time()))
                 except Exception:
                     logging.error("Unable to check pending imports")
         controls.wake.clear()
@@ -185,6 +211,8 @@ def home():
         rows.append(
             dict(
                 key=key,
+                custom=ch.get("custom", False),
+                filler=ch.get("filler", "off"),
                 name=ch["name"],
                 slots=slots,
                 seconds=sum(map(duration, slots)),
@@ -298,8 +326,20 @@ def guide():
                 start=xmltime(s["start"]),
                 stop=xmltime(s["end"]),
             )
+            if s.get("cut", s["end"]) < s["end"] and s["path"]:
+                p.set("stop", xmltime(s["cut"]))
+                br = ET.SubElement(
+                    tv,
+                    "programme",
+                    channel=key,
+                    start=xmltime(s["cut"]),
+                    stop=xmltime(s["end"]),
+                )
+                ET.SubElement(br, "title").text = break_title(ch)
             s = playback(s)
-            ET.SubElement(p, "title").text = s["title"] if s["path"] else "Off air"
+            ET.SubElement(p, "title").text = (
+                s["title"] if s["path"] else break_title(ch)
+            )
             if s["path"] and s["season"]:
                 ET.SubElement(
                     p, "episode-num", system="xmltv_ns"
@@ -310,7 +350,13 @@ def guide():
     )
 
 
-def encoder(path, seek, duration, offset):
+def break_title(ch):
+    if ch.get("filler") == "clips" and ch.get("clips"):
+        return "Intermission"
+    return "Station ID" if ch.get("filler", "off") != "off" else "Off air"
+
+
+def encoder(path, seek, duration, offset, ident=None, loop=False):
     args = [
         "ffmpeg",
         "-nostdin",
@@ -341,11 +387,22 @@ def encoder(path, seek, duration, offset):
             timeout=10,
         )
         audio = bool(probe.stdout.strip())
+        if loop:
+            args += ["-stream_loop", "-1"]
         args += ["-ss", f"{seek:.6f}", "-i", path]
         video = "scale=960:540:force_original_aspect_ratio=decrease,pad=960:540:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25"
     else:
         args += ["-f", "lavfi", "-i", "color=c=0x101e33:s=960x540:r=25"]
         video = "drawtext=text='REWIND   /   OFF AIR':fontsize=36:fontcolor=white:x=(w-tw)/2:y=(h-th)/2"
+        if ident:
+            # Do not interpolate arbitrary XMLTV or channel text into FFmpeg syntax.
+            name, upcoming = [re.sub(r"[^a-zA-Z0-9 ._-]", " ", t)[:34] for t in ident]
+            video = (
+                "drawbox=x=80:y=170:w=6:h=200:color=0x76edc0:t=fill,"
+                "drawtext=text='REWIND    /    INTERMISSION':fontsize=18:fontcolor=0x76edc0:x=116:y=175,"
+                f"drawtext=text='{name}':fontsize=38:fontcolor=white:x=116:y=235,"
+                f"drawtext=text='UP NEXT    {upcoming}':fontsize=22:fontcolor=0xb5c4da:x=116:y=323"
+            )
     if not audio:
         args += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
     return args + [
@@ -393,25 +450,55 @@ def encoder(path, seek, duration, offset):
 def stream(key):
     origin = time.time()
     exhausted = None
-    while key in snapshot:
+    broken_clip = None
+    while True:
+        channel = snapshot.get(key)
+        if not channel:
+            return
         now = time.time()
-        slot = next((s for s in snapshot[key]["slots"] if s["end"] > now), None)
+        slots = channel["slots"]
+        slot = next((s for s in slots if s["end"] > now), None)
         active = slot and slot["start"] <= now
         end = (
             slot["end"]
             if active
             else min(now + 30, slot["start"] if slot else now + 30)
         )
-        path = playback(slot)["path"] if active and slot["start"] != exhausted else None
+        cut = slot.get("cut", end) if active else end
+        path = (
+            playback(slot)["path"]
+            if active and now < cut and slot["start"] != exhausted
+            else None
+        )
+        ident = None
+        loop = False
+        seek = 0
         if path:
             exhausted = slot["start"]
+            seek = now - slot["start"]
+            end = cut
+        elif channel.get("filler", "off") != "off":
+            clips = channel.get("clips", [])
+            token = slot["start"] if slot else 0
+            if clips and token != broken_clip:
+                path = clips[slots.index(slot) % len(clips)] if slot else clips[0]
+                loop = True
+                broken_clip = token
+            else:
+                upcoming = next(
+                    (
+                        playback(s)["title"]
+                        for s in slots
+                        if s["start"] > now and playback(s)["path"]
+                    ),
+                    "More programming",
+                )
+                ident = (channel["name"], upcoming)
         if end - now < 0.08:
             time.sleep(0.08)
             continue
         try:
-            cmd = encoder(
-                path, now - slot["start"] if path else 0, end - now, now - origin
-            )
+            cmd = encoder(path, seek, end - now, now - origin, ident, loop)
             with subprocess.Popen(cmd, stdout=subprocess.PIPE) as proc:
                 try:
                     while chunk := proc.stdout.read1(32768):
@@ -426,7 +513,7 @@ def stream(key):
                 if 0 < remaining < 0.8:
                     time.sleep(remaining)
                 # Leave room for trailing AAC frames and the next encoder delay.
-                time.sleep(0.14)
+                time.sleep(0.08)
         except subprocess.TimeoutExpired:
             logging.warning("Media probe timed out")
 
