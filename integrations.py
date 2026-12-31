@@ -11,7 +11,7 @@ from xml.etree.ElementTree import ParseError
 import requests
 from cryptography.fernet import Fernet
 from defusedxml.common import DefusedXmlException
-from flask import abort, jsonify, redirect, render_template, request
+from flask import abort, flash, jsonify, redirect, render_template, request
 
 import connections
 import manager
@@ -312,7 +312,8 @@ def register(app, wake):
         except ValueError:
             abort(409, "Settings changed. Reload before saving.")
         wake.set()
-        return redirect("./settings?saved=1#operation", 303)
+        flash("Matching and automation saved. Guide refresh queued.")
+        return redirect("./settings#operation", 303)
 
     @app.route("/providers", methods=["GET", "POST"])
     def integrations():

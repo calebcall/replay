@@ -8,7 +8,6 @@
 <small>Automatic requests {{'on' if auto else 'off'}} · Cleanup {{'includes shared files' if cleanup=='verified' else 'dedicated only' if cleanup=='true' else 'dry run'}}</small></div>
 {% if page=="settings" and local_auth %}<a class="action" href="./account">Change password</a>{% endif %}
 {% if page=='requests' %}<a class="action" href="./providers">Configure providers</a>{% endif %}</div>
-{% if saved %}<p><b>Saved.</b> Refreshing the guide. Reload to see the latest results.</p>{% endif %}
 {% if page=='requests' %}
 <div class="stats">
 <div class="stat"><small>Missing groups</small><strong>{{report.proposals|default([])|length}}</strong>{{cfg.hours}} hour lookahead</div>

@@ -22,7 +22,7 @@ for (const form of document.querySelectorAll(".setting form")) {
   const saved =
     new URLSearchParams(location.search).get("saved") ===
     form.elements.provider.value;
-  const savedMessage = saved ? "Saved. Refreshing the guide." : "";
+  const savedMessage = saved ? "Settings updated. Guide refresh queued." : "";
   let pending;
   function message(state, text) {
     status.dataset.state = state;
@@ -48,7 +48,15 @@ for (const form of document.querySelectorAll(".setting form")) {
     data.set("action", action);
     const buttons = form.querySelectorAll("button");
     if (!auto) {
-      message("busy", testing ? "Testing connection…" : "Saving…");
+      showBusy(form.querySelector('button[value="' + action + '"]'), true);
+      message(
+        "busy",
+        testing
+          ? "Testing connection…"
+          : action === "remove"
+            ? "Removing connection…"
+            : "Saving…",
+      );
       buttons.forEach((b) => (b.disabled = true));
     }
     try {
@@ -58,7 +66,7 @@ for (const form of document.querySelectorAll(".setting form")) {
         signal: controller.signal,
       });
       if (response.status === 403 && !auto) {
-        location.reload();
+        message("error", "Session expired. Reload Replay and sign in again.");
         return;
       }
       const result = await response.json();
@@ -92,7 +100,11 @@ for (const form of document.querySelectorAll(".setting form")) {
       );
     } finally {
       if (pending === controller) pending = null;
-      if (!auto) buttons.forEach((b) => (b.disabled = false));
+      if (!auto)
+        buttons.forEach((b) => {
+          b.disabled = false;
+          showBusy(b, false);
+        });
     }
   }
   form.onsubmit = (event) => {
@@ -109,5 +121,14 @@ for (const form of document.querySelectorAll(".setting form")) {
     submit(action);
   };
   message("success", savedMessage);
+  if (saved) {
+    const url = new URL(location.href);
+    url.searchParams.delete("saved");
+    history.replaceState(null, "", url);
+    notifyUser(
+      form.closest("section").querySelector("h2").textContent +
+        " settings updated. Guide refresh queued.",
+    );
+  }
   if (form.hasAttribute("data-discover")) submit("test", true);
 }

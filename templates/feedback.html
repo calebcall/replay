@@ -1,0 +1,5 @@
+<div class="notice" id="feedback" role="status" aria-live="polite" hidden></div>
+<script>
+{% include 'feedback.js' %}
+{% for message in get_flashed_messages() %}notifyUser({{message|tojson}});{% endfor %}
+</script>

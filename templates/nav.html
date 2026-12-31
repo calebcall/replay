@@ -12,3 +12,4 @@
 <a aria-label="Connect to Silo" class="silo" href="./#connect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/></svg>Connect to Silo</a>
 {% if local_auth %}<form class="identity" method="post" action="./logout"><input type="hidden" name="csrf" value="{{session.csrf}}"><a href="./account" title="Change password">{{g.user}}</a><button>Sign out</button></form>{% endif %}
 </header>
+{% include 'feedback.html' %}

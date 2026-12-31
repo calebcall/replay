@@ -14,7 +14,7 @@ from datetime import timedelta
 from ipaddress import ip_address, ip_network
 from urllib.parse import urlsplit
 
-from flask import abort, g, redirect, render_template, request, session
+from flask import abort, flash, g, redirect, render_template, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import connections
@@ -92,9 +92,11 @@ def trusted_user():
     return name
 
 
-def login(user):
+def login(user, notice=None):
     session.clear()
     session.permanent = True
+    if notice:
+        flash(notice)
     sid = secrets.token_urlsafe()
     session.update(sid=sid, csrf=secrets.token_urlsafe())
     with lock:
@@ -220,7 +222,8 @@ def register(app):
             logins.clear()
         session.clear()
         if target == "local":
-            return login(username)
+            return login(username, "Local sign-in enabled.")
+        flash("Trusted proxy sign-in saved.")
         return redirect("./settings#authentication", 303)
 
     @app.route("/login", methods=["GET", "POST"])
@@ -298,4 +301,4 @@ def register(app):
                     db, "account", dict(name=g.user, hash=generate_password_hash(new))
                 )
             logins.clear()
-        return login(g.user)
+        return login(g.user, "Password changed.")

@@ -72,6 +72,30 @@ class Management(TestCase):
         self.assertEqual(http.post("/manage", data=data).status_code, 303)
         self.assertEqual(m.settings(self.db)["channels"], ["b", "c"])
 
+    def test_action_feedback(self):
+        http = signed_in("test")
+        response = http.post("/manage", data={"csrf": token(http), "refresh": ""})
+        self.assertEqual(response.location, "./requests#history")
+        self.assertIn(b"Guide and import refresh queued.", http.get("/requests").data)
+        self.assertNotIn(
+            b"Guide and import refresh queued.", http.get("/requests").data
+        )
+        self.assertEqual(
+            http.post("/manage", data={"csrf": token(http), "pin": "42"}).status_code,
+            409,
+        )
+        self.db.execute(
+            "INSERT INTO jobs(id,provider,state,last_end) VALUES(42,'sonarr','Managed',1)"
+        )
+        self.db.commit()
+        for message in (b"Pinned. Replay will keep this file.", b"Pin released."):
+            response = http.post(
+                "/manage",
+                data={"csrf": token(http), "pin": "42"},
+            )
+            self.assertEqual(response.location, "./requests#history")
+            self.assertIn(message, http.get("/requests").data)
+
     def test_seerr(self):
         j = m.plan([self.slot], dict(self.cfg, series="seerr"))[0]
         with patch.object(

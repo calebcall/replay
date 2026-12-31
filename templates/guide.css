@@ -1001,3 +1001,76 @@ details label {
     gap: 10px;
   }
 }
+
+:is(button:enabled, summary, .action, header a):active {
+  filter: brightness(1.55);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, currentColor 45%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(button:enabled, summary, .action, header a):active {
+    scale: 0.97;
+  }
+}
+form[data-submitting] button,
+button[aria-busy="true"] {
+  cursor: progress;
+  pointer-events: none;
+}
+button[aria-busy="true"] {
+  position: relative;
+  color: transparent !important;
+  opacity: 1;
+}
+button[aria-busy="true"] svg {
+  visibility: hidden;
+}
+button[aria-busy="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 14px;
+  height: 14px;
+  border: 2px solid #fff;
+  border-right-color: transparent;
+  border-radius: 50%;
+  filter: drop-shadow(0 1px 1px #0009);
+  animation: wait-spin 0.75s linear infinite;
+}
+@keyframes wait-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button[aria-busy="true"]::after {
+    animation: none;
+    content: "…";
+    border: 0;
+    color: white;
+    line-height: 10px;
+  }
+}
+.notice {
+  position: fixed;
+  z-index: 100;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 13px 18px;
+  border-radius: 12px;
+  background: #28282e;
+  border: 1px solid #505059;
+  box-shadow: 0 8px 28px #0006;
+  font-size: 14px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.notice::before {
+  content: "✓";
+  color: var(--accent);
+  font-weight: 800;
+  margin-right: 10px;
+}

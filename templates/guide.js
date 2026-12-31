@@ -149,6 +149,7 @@ function showChannels(only) {
 }
 async function savePreference(button, field, channel = "") {
   const value = button.getAttribute("aria-pressed") !== "true";
+  showBusy(button, true);
   button.disabled = true;
   try {
     const response = await fetch("./preferences", {
@@ -163,6 +164,7 @@ async function savePreference(button, field, channel = "") {
   } catch {
     $("prefError").hidden = false;
   } finally {
+    showBusy(button, false);
     button.disabled = false;
   }
 }
@@ -287,7 +289,13 @@ function connect() {
 window.addEventListener("hashchange", connect);
 connect();
 const video = document.querySelector("video");
+function previewBusy(busy) {
+  showBusy($("watch"), busy);
+  $("watch").disabled = busy;
+}
+video.onplaying = video.onerror = () => previewBusy(false);
 function resetPreview() {
+  previewBusy(false);
   video.pause();
   video.removeAttribute("src");
   video.load();
@@ -339,9 +347,12 @@ function openDetail(b) {
   $("live").href = station.live;
   $("watch").hidden = !d.preview;
   $("watch").onclick = () => {
+    previewBusy(true);
     video.hidden = false;
     video.src = d.preview;
     video.play().catch(() => {
+      if (video.getAttribute("src") !== d.preview) return;
+      previewBusy(false);
       if (video.hasAttribute("src"))
         $("availability").textContent = "Preview unavailable. Try again later.";
     });

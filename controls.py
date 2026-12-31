@@ -3,7 +3,7 @@ import threading
 from contextlib import closing
 
 import requests
-from flask import abort, redirect, render_template, request
+from flask import abort, flash, redirect, render_template, request
 
 import access
 import connections
@@ -42,7 +42,8 @@ def register(app):
                             config["clips"] = refs
                         manager.save(db, "filler", config)
                         wake.set()
-                        return redirect("./?saved=1", 303)
+                        flash("Filler selection saved. Guide refresh queued.")
+                        return redirect("./", 303)
                     return (
                         render_template(
                             "filler.html",
@@ -69,7 +70,10 @@ def register(app):
                     except (ValueError, requests.RequestException):
                         abort(400, "Check the provider ID and connection")
                     wake.set()
-                    return redirect("./requests", 303)
+                    flash(
+                        "Request recorded. Check acquisition history for the provider result."
+                    )
+                    return redirect("./requests#history", 303)
                 if "alternate" in request.form:
                     channel = request.form["alternate"]
                     mode = request.form.get("mode")
@@ -96,16 +100,31 @@ def register(app):
                     rules[channel] = mode
                     manager.save(db, "alternates", rules)
                     wake.set()
-                    return redirect("./?saved=1", 303)
+                    flash("Playback rule saved. Guide refresh queued.")
+                    return redirect("./", 303)
                 if "refresh" in request.form:
                     wake.set()
-                    return redirect("./requests", 303)
+                    flash("Guide and import refresh queued.")
+                    return redirect("./requests#history", 303)
                 if "pin" in request.form:
                     db.execute(
                         "UPDATE jobs SET pinned=1-pinned,candidate=0 WHERE id=? AND state IN ('Managed','Pending')",
                         (request.form["pin"],),
                     )
+                    if not db.execute("SELECT changes()").fetchone()[0]:
+                        abort(
+                            409,
+                            "This item can no longer be pinned. Reload acquisition history.",
+                        )
+                    pinned = db.execute(
+                        "SELECT pinned FROM jobs WHERE id=?", (request.form["pin"],)
+                    ).fetchone()[0]
                     db.commit()
+                    flash(
+                        "Pinned. Replay will keep this file."
+                        if pinned
+                        else "Pin released. Retention rules apply again."
+                    )
                 else:
                     try:
                         new = manager.validate(
@@ -124,9 +143,10 @@ def register(app):
                         )
                     db.execute("UPDATE jobs SET candidate=0")
                     manager.save(db, "config", new)
+                    flash("Settings saved. Guide refresh queued.")
                 wake.set()
                 return redirect(
-                    "./requests" if "pin" in request.form else "./settings?saved=1", 303
+                    "./requests#history" if "pin" in request.form else "./settings", 303
                 )
             jobs = db.execute("SELECT * FROM jobs ORDER BY id DESC").fetchall()
             return render_template(
@@ -138,7 +158,6 @@ def register(app):
                 mapping=json.dumps(cfg["mapping"], indent=2),
                 report=manager.load(db, "report", {}),
                 jobs=jobs,
-                saved=request.args.get("saved"),
                 admin=True,
                 account_exists=bool(access.account())
                 if request.path == "/settings"

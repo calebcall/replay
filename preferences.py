@@ -2,7 +2,7 @@
 
 from contextlib import closing
 
-from flask import abort, g, redirect, request
+from flask import abort, flash, g, redirect, request
 
 import access
 import manager
@@ -61,5 +61,6 @@ def register(app):
                 abort(400)
             manager.save(db, key(), prefs)
         if field == "accent":
+            flash(f"{value} accent saved.")
             return redirect("./settings#appearance", 303)
         return "", 204
