@@ -39,7 +39,7 @@ DEFAULT = {
 
 def connect():
     DATA.mkdir(exist_ok=True, parents=True)
-    db = sqlite3.connect(DATA / "rewind.db", timeout=10)
+    db = sqlite3.connect(DATA / "replay.db", timeout=10)
     db.row_factory = sqlite3.Row
     db.executescript("""
     CREATE TABLE IF NOT EXISTS title_matches(provider TEXT,label TEXT,choice TEXT,results TEXT,updated INTEGER,

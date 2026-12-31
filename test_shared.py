@@ -73,7 +73,7 @@ class SharedProviders(TestCase):
             if route == "/series" and method == "GET":
                 return []
             if route == "/tag":
-                return [{"id": 2, "label": "rewind"}]
+                return [{"id": 2, "label": "replay"}]
             if route == "/series" and method == "POST":
                 created.update(body, id=33)
                 return created
@@ -150,11 +150,11 @@ class SharedProviders(TestCase):
             providers.track_attempt(job, [], history[:2])
 
     def test_translate_mount(self):
-        target = self.folder / "rewind-id"
+        target = self.folder / "replay-id"
         target.mkdir()
         file = target / "episode.mkv"
         file.write_bytes(b"fixture")
-        remote = "/remote/tv/rewind-id"
+        remote = "/remote/tv/replay-id"
         with (
             patch.object(providers, "parent", return_value={"path": remote}),
             patch.object(

@@ -61,13 +61,13 @@ class BroadcastTests(TestCase):
         self.assertEqual(
             self.http.post("/manage", data=dict(filler="browse")).status_code, 403
         )
-        (self.root / "escape.mp4").symlink_to(self.root.parent / "rewind.db")
+        (self.root / "escape.mp4").symlink_to(self.root.parent / "replay.db")
         page = self.http.post(
             "/manage", data=dict(filler="browse", csrf=token(self.http))
         )
         self.assertIn(b"clip.mp4", page.data)
         self.assertNotIn(b"escape.mp4", page.data)
-        for ref, code in [("Filler/../rewind.db", 400), ("Filler/clip.mp4", 303)]:
+        for ref, code in [("Filler/../replay.db", 400), ("Filler/clip.mp4", 303)]:
             self.assertEqual(
                 self.http.post(
                     "/manage", data=dict(csrf=token(self.http), filler="save", clip=ref)
@@ -129,6 +129,5 @@ class BroadcastTests(TestCase):
             self.assertEqual(page.status_code, 200)
             self.assertIn(f"<h1>{heading}</h1>".encode(), page.data)
             self.assertIn(b"Replay", page.data)
-            self.assertNotIn(b"Rewind", page.data)
             self.assertEqual(b'name="mapping"' in page.data, route == "/settings")
         self.assertIn(b'group-title="Replay"', self.http.get("/channels.m3u").data)

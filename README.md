@@ -16,7 +16,7 @@ Run `docker compose up -d --build` with Docker Compose 2.24 or later. Without a 
 
 ### Upgrading an existing installation
 
-On the first start against an existing database, Replay backs it up as before-ui.sqlite and imports the previous application environment once. Keep the old container environment for that first start. If using the updated sample Compose file with an older .env, temporarily supply the old file using `env_file` on the rewind service for the migration. Verify the startup summary and the settings in Replay, then remove the old application variables. Existing saved selections take precedence. Fresh installations ignore legacy application variables.
+On the first start against an existing database, Replay backs it up as before-ui.sqlite and imports the previous application environment once. Keep the old container environment for that first start. If using the updated sample Compose file with an older .env, temporarily supply the old file using `env_file` on the replay service for the migration. Verify the startup summary and the settings in Replay, then remove the old application variables. Existing saved selections take precedence. Fresh installations ignore legacy application variables.
 
 ## Requests and storage
 
@@ -32,7 +32,7 @@ Guide tiles use blue for series and purple for movies. Open a listing to check w
 
 Use HTTPS and restrict the service to trusted networks. The M3U playlist, XMLTV guide and live streams remain accessible without signing in so Silo can play them. Replay requires authentication for the UI, previews, reports and changes.
 
-Create the local administrator on first visit using a password of at least 12 characters. Read the one-time setup code with `docker compose exec rewind cat /app/data/setup-key` after opening the sign-in page. The file is removed on setup. Change the password in Settings. Sessions expire after 12 hours or a restart.
+Create the local administrator on first visit using a password of at least 12 characters. Read the one-time setup code with `docker compose exec replay cat /app/data/setup-key` after opening the sign-in page. The file is removed on setup. Change the password in Settings. Sessions expire after 12 hours or a restart.
 
 ### Reverse proxy sign-in
 
@@ -40,15 +40,15 @@ In **Settings → Authentication** choose Trusted proxy. First configure your pr
 
 To switch back, choose Local account and verify the existing local credentials or create the account if one does not exist. This does not change the external proxy. Settings apply without a restart.
 
-Use a single replica. Back up the entire state volume, including /app/data/rewind.db and connections.key. The database and key together can decrypt credentials. Missing channels, gaps, failed refreshes and truncated schedules block cleanup.
+Use a single replica. Back up the entire state volume, including /app/data/replay.db and connections.key. The database and key together can decrypt credentials. Missing channels, gaps, failed refreshes and truncated schedules block cleanup.
 
 ### Provider setup
 
 Choose TV and movie providers independently. Open Providers to test and save connections. Replay refreshes root folders and quality profiles when you open Providers and keeps the last known options in SQLite for each configured Sonarr and Radarr server. Use Test connection for a new address or API key. Save checks both selections against the live server. Saved connections persist across restarts. Removing a connection disconnects that provider. Set each server URL without the API suffix. Verify mappings, profiles, guide coverage and the daily limit before enabling automatic requests. Each attempted submission counts once. Uncertain writes stay in Review and do not retry automatically.
 
 - Silo rechecks eligibility and requests explicit seasons. Seerr requests one movie or season through its approval workflow. Replay never removes their files.
-- Choose **Shared library** for existing Sonarr and Radarr servers. Select the root folders mapped to /media/TVShows and /media/Movies. Only approved IDs can submit automatically. Replay never adopts existing titles. New entries use a rewind tag, a unique subfolder and monitoring off. Moving, monitoring or changing tags ends management. Shared cleanup requires explicit opt-in under Settings → Matching and automation.
-- Choose **Dedicated to Replay** only for separate instances with exclusive writable roots at /rewind/TVShows or /rewind/Movies. Mount the same parent read-only for Replay using TEMP_MEDIA_DIR. Sonarr targets individual episodes and Radarr targets movies. Check Review records before retrying.
+- Choose **Shared library** for existing Sonarr and Radarr servers. Select the root folders mapped to /media/TVShows and /media/Movies. Only approved IDs can submit automatically. Replay never adopts existing titles. New entries use a replay tag, a unique subfolder and monitoring off. Moving, monitoring or changing tags ends management. Shared cleanup requires explicit opt-in under Settings → Matching and automation.
+- Choose **Dedicated to Replay** only for separate instances with exclusive writable roots at /replay/TVShows or /replay/Movies. Mount the same parent read-only for Replay using TEMP_MEDIA_DIR. Sonarr targets individual episodes and Radarr targets movies. Check Review records before retrying.
 
 Replay searches Sonarr and Radarr by title after guide scans. When a full title matches, Replay hides partial results and keeps qualifiers such as (UK) and (2021) distinct. It remembers a unique exact match and requires the release year for movies. For an ambiguous title, open **Match title** in Missing media or the TV guide. Search again if needed, pick the right version and save the match. Episodes of that series share the selection. A saved match alone never starts a download.
 
@@ -71,13 +71,13 @@ Shared files additionally require the original Replay tag and directory, a match
 - Four concurrent streams maximum. Each viewer starts an FFmpeg software transcode to 960×540 H.264 with the first audio track as stereo AAC or silent fallback. No subtitles, HDR tone mapping, or commercial insertion. Slot transitions restart the encoder and may briefly interrupt playback.
 - Run tests with Python 3.13+, `python -m pip install -r requirements.txt` and `python -m unittest`. The tests use a local simulated Silo API. Live server interoperability still needs validation.
 
-For a playback smoke test run `docker compose exec -T rewind python smoke.py`. It generates a temporary clip, streams three short slots and checks audio and video timestamps.
+For a playback smoke test run `docker compose exec -T replay python smoke.py`. It generates a temporary clip, streams three short slots and checks audio and video timestamps.
 
 ## Container releases
 
-[Forgejo Actions](https://git.spammyhagar.com/caleb/rewind/actions) builds every push to main and accepts manual runs on main. The trusted host runner needs Git, Docker and the Forgejo Actions secret `REGISTRY_TOKEN` for caleb with `write:package`. The workflow fetches the public repository at the triggering revision. It runs the unit and playback tests in the built image before publishing.
+[Forgejo Actions](https://git.spammyhagar.com/caleb/replay/actions) builds every push to main and accepts manual runs on main. The trusted host runner needs Git, Docker and the Forgejo Actions secret `REGISTRY_TOKEN` for caleb with `write:package`. The workflow fetches the public repository at the triggering revision. It runs the unit and playback tests in the built image before publishing.
 
-Pull `git.spammyhagar.com/caleb/rewind:stable` for the latest successful main build or replace `stable` with the full Git commit SHA to pin a release. Publishing does not automatically deploy to Komodo.
+Pull `git.spammyhagar.com/caleb/replay:stable` for the latest successful main build or replace `stable` with the full Git commit SHA to pin a release. Publishing does not automatically deploy to Komodo.
 
 ### Seerr setup
 

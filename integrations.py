@@ -356,9 +356,9 @@ def register(app, wake):
                                 changes[name.upper() + "_DEDICATED"] == "true"
                                 and root
                                 != (
-                                    "/rewind/TVShows"
+                                    "/replay/TVShows"
                                     if name == "sonarr"
-                                    else "/rewind/Movies"
+                                    else "/replay/Movies"
                                 )
                             )
                             or root not in result["roots"]

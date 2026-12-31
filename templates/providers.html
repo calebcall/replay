@@ -32,7 +32,7 @@ button:disabled{cursor:wait;opacity:.6}
 {% if row.id=='silo' %}<label>Profile ID · required for account keys<input name="profile" value="{{profile}}"></label>{% endif %}
 {% if row.quality %}
 <label>Instance type<select name="instance"><option value="shared">Shared library</option><option value="dedicated" {{'selected' if row.dedicated}}>Dedicated to Replay</option></select></label>
-<small>Use dedicated mode only for a separate instance with its own /rewind/{{'TVShows' if row.id=='sonarr' else 'Movies'}} root. Shared libraries require explicit cleanup permission in Settings.</small>
+<small>Use dedicated mode only for a separate instance with its own /replay/{{'TVShows' if row.id=='sonarr' else 'Movies'}} root. Shared libraries require explicit cleanup permission in Settings.</small>
 <div class="fields"><label>Root folder<select name="root">
 <option value="{{row.root}}">{{row.root or 'Select…'}}</option>
 {% for root in row.roots if root != row.root %}<option value="{{root}}">{{root}}</option>{% endfor %}

@@ -15,7 +15,7 @@ import lineup
 import manager
 
 
-class TestRewind(unittest.TestCase):
+class TestReplay(unittest.TestCase):
     def setUp(self):
         self.addCleanup(connections.snapshot)
         self.enterContext(patch.object(connections, "current", {}))

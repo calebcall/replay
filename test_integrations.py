@@ -155,13 +155,13 @@ class ProviderTests(TestCase):
         )
         result = dict(
             message="Connected",
-            roots=["/rewind/TVShows"],
+            roots=["/replay/TVShows"],
             profiles=[dict(id=4, name="HD")],
         )
         with patch.object(integrations, "discover", return_value=result):
             self.assertEqual(
                 self.post(
-                    action="save", instance="dedicated", root="/rewind/TVShows"
+                    action="save", instance="dedicated", root="/replay/TVShows"
                 ).status_code,
                 200,
             )

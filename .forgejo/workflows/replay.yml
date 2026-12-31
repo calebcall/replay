@@ -1,4 +1,4 @@
-name: Rewind container
+name: Replay container
 on:
   push:
     branches: [main]
@@ -6,7 +6,7 @@ on:
 
 jobs:
   publish:
-    if: forgejo.ref == 'refs/heads/main' && forgejo.repository == 'caleb/rewind'
+    if: forgejo.ref == 'refs/heads/main' && forgejo.repository == 'caleb/replay'
     runs-on: host
     steps:
       - name: Build and test the exact revision, then publish
@@ -20,7 +20,7 @@ jobs:
           trap 'rm -rf "$dir"' EXIT
           cd "$dir"
           git init -q
-          git remote add origin https://git.spammyhagar.com/caleb/rewind.git
+          git remote add origin https://git.spammyhagar.com/caleb/replay.git
           export GIT_TERMINAL_PROMPT=0
           git fetch -q --depth=1 origin "$REVISION"
           git checkout -q --detach FETCH_HEAD

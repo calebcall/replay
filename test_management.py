@@ -175,7 +175,7 @@ class Management(TestCase):
             m.run(self.db, self.result, self.cfg, self.now)
         f = dict(
             file_id=5,
-            path="/rewind/TVShows/fixture.mkv",
+            path="/replay/TVShows/fixture.mkv",
             size=9,
             identity="hash",
             route="/episodefile/5",
@@ -238,7 +238,7 @@ class Management(TestCase):
             m.run(self.db, self.result, self.cfg, self.now)
         f = dict(
             file_id=5,
-            path="/rewind/TVShows/fixture.mkv",
+            path="/replay/TVShows/fixture.mkv",
             size=9,
             identity="first",
             route="/episodefile/5",

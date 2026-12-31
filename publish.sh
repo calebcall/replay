@@ -2,14 +2,14 @@
 set -eu
 cd "$(dirname "$0")"
 registry=git.spammyhagar.com
-image=$registry/caleb/rewind
+image=$registry/caleb/replay
 revision=$(git rev-parse HEAD)
 test -z "$(git status --porcelain)" || { echo 'Use a clean checkout' >&2; exit 1; }
 
 export DOCKER_CONFIG="$(mktemp -d)"
 trap 'rm -rf "$DOCKER_CONFIG"' EXIT
 docker build --pull --label "org.opencontainers.image.revision=$revision" \
-  --label "org.opencontainers.image.source=https://$registry/caleb/rewind" \
+  --label "org.opencontainers.image.source=https://$registry/caleb/replay" \
   -t "$image:$revision" .
 docker run --rm --network none "$image:$revision" python -m unittest
 docker run --rm --network none "$image:$revision" python smoke.py

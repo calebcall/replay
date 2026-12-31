@@ -50,7 +50,7 @@ class SharedCleanup(TestCase):
             self.deletes.append((p, route))
             return {}
         return {
-            "/tag": [dict(id=8, label="rewind")],
+            "/tag": [dict(id=8, label="replay")],
             "/series/3": self.parent,
             "/movie/3": self.parent,
             "/episode": self.episodes,
@@ -65,7 +65,7 @@ class SharedCleanup(TestCase):
     def setup_job(self, p="sonarr", capture=True):
         tv = p == "sonarr"
         kind = "series" if tv else "movie"
-        name = "rewind-" + "a" * 32
+        name = "replay-" + "a" * 32
         self.path = self.local / name / "test.mkv"
         self.path.parent.mkdir()
         self.path.write_bytes(b"clip")

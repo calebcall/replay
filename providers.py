@@ -193,7 +193,7 @@ def roots(provider):
     dedicated = connections.get(provider.upper() + "_DEDICATED") == "true"
     require(is_shared(provider) != dedicated, "Select exactly one instance mode")
     if dedicated:
-        path = Path("/rewind") / name
+        path = Path("/replay") / name
         return path, path
     root = Path(connections.get(provider.upper() + "_ROOT", ""))
     require(
@@ -233,12 +233,12 @@ def provider_status(cfg):
     return results
 
 
-def rewind_tag(provider, create=False):
+def replay_tag(provider, create=False):
     tags = api(provider, "GET", "/tag")
-    match = next((t for t in tags if t["label"] == "rewind"), None)
+    match = next((t for t in tags if t["label"] == "replay"), None)
     if not match and create:
-        match = api(provider, "POST", "/tag", {"label": "rewind"})
-    require(match and match["label"] == "rewind", "Replay ownership tag missing")
+        match = api(provider, "POST", "/tag", {"label": "replay"})
+    require(match and match["label"] == "replay", "Replay ownership tag missing")
     return match["id"]
 
 
@@ -279,7 +279,7 @@ def parent(job, db, create=False):
         require(len(matches) == 1, "Unknown or existing title")
         if shared_instance:
             check_provider(provider, job["quality"])
-        path = root + "/rewind-" + uuid.uuid4().hex
+        path = root + "/replay-" + uuid.uuid4().hex
         require(
             local.is_dir() and not os.path.lexists(local / Path(path).name),
             "Check temporary mount",
@@ -295,7 +295,7 @@ def parent(job, db, create=False):
             else {"searchForMovie": False},
         )
         if shared_instance:
-            payload["tags"] = [rewind_tag(provider, True)]
+            payload["tags"] = [replay_tag(provider, True)]
         if tv:
             payload["seasonFolder"] = True
             for season in payload.get("seasons", []):
@@ -312,7 +312,7 @@ def parent(job, db, create=False):
     require(Path(obj["path"]).parent == remote, "Root changed")
     if shared_instance:
         require(
-            obj.get("tags") == [rewind_tag(provider)], "Tag changed, title protected"
+            obj.get("tags") == [replay_tag(provider)], "Tag changed, title protected"
         )
         require(
             not any(s.get("monitored") for s in obj.get("seasons", [])),
@@ -479,7 +479,7 @@ def verify_shared_file(job, db, file):
     obj = parent(job, db)
     remote, local = roots(p)
     require(
-        re.fullmatch(r"rewind-[0-9a-f]{32}", Path(obj["path"]).name),
+        re.fullmatch(r"replay-[0-9a-f]{32}", Path(obj["path"]).name),
         "Protected · unexpected directory",
     )
     tv = p == "sonarr"
