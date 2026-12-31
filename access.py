@@ -87,18 +87,23 @@ def proxy_matches(address):
 
 
 def identity_header():
-    return connections.get("PROXY_USER_HEADER", "X-Forwarded-User")
+    # Older proxy configurations without this field required X-Forwarded-User.
+    # Only an explicitly blank setting opts those installations into sharing.
+    return connections.get(
+        "PROXY_USER_HEADER", "X-Forwarded-User" if mode() == "proxy" else ""
+    )
 
 
 def trusted_user():
     if not proxy_matches(request.remote_addr):
         abort(403, "Untrusted reverse proxy.")
-    name = request.headers.get(identity_header(), "").strip()
-    if not name or "," in name:
+    header = identity_header()
+    name = request.headers.get(header, "").strip() if header else ""
+    if header and (not name or "," in name):
         if request.endpoint == "configure_login" and g.get("user"):
             abort(
                 403,
-                f"Replay expected one username in {identity_header()}. Check which header your proxy sends.",
+                f"Replay expected one username in {header}. Check which header your proxy sends.",
             )
         abort(403, "The proxy must provide a single authenticated username.")
     users, groups = items("PROXY_USERS"), items("PROXY_GROUPS")
@@ -114,7 +119,7 @@ def trusted_user():
                 403,
                 "The proxy supplied no matching group. Check the header, separator and allowed groups.",
             )
-    return name
+    return name or "Shared administrator"
 
 
 def login(user, notice=None):
@@ -206,7 +211,8 @@ def register(app):
         return dict(
             local_auth=mode() == "local",
             proxy_restricted=bool(items("PROXY_USERS") or items("PROXY_GROUPS")),
-            proxy={k: connections.get(k, "") for k in integrations.AUTH_FIELDS},
+            proxy={k: connections.get(k, "") for k in integrations.AUTH_FIELDS}
+            | {"PROXY_USER_HEADER": identity_header()},
         )
 
     @app.post("/authentication")
@@ -220,6 +226,7 @@ def register(app):
         if target == "local":
             # Keep saved proxy details inactive for a later verified switch.
             values = {k: connections.get(k, "") for k in integrations.AUTH_FIELDS}
+            values["PROXY_USER_HEADER"] = identity_header()
         values["AUTH_MODE"] = target
         if target not in ("local", "proxy"):
             abort(400)
@@ -228,7 +235,11 @@ def register(app):
             if not values["TRUSTED_PROXIES"]:
                 abort(400, "Enter the address or DNS name of your reverse proxy.")
             header = r"[A-Za-z0-9][A-Za-z0-9-]*"
-            if not re.fullmatch(header, values["PROXY_USER_HEADER"]):
+            if values["PROXY_USERS"] and not values["PROXY_USER_HEADER"]:
+                abort(400, "Enter a username header to restrict access by username.")
+            if values["PROXY_USER_HEADER"] and not re.fullmatch(
+                header, values["PROXY_USER_HEADER"]
+            ):
                 abort(400, "Enter the header name your proxy uses for the username.")
             for key in ("PROXY_USERS", "PROXY_GROUPS"):
                 if values[key] and not any(v.strip() for v in values[key].split(",")):

@@ -170,6 +170,74 @@ class ConfigTests(TestCase):
         self.assertIn(b"previous sign-in method is still active", result.data)
         self.assertEqual(access.mode(), "local")
 
+    def test_proxy_only_shared_profile(self):
+        integrations.restore()
+        client = signed_in()
+        form = dict(csrf=token(client), mode="proxy")
+        self.assertEqual(client.post("/authentication", data=form).status_code, 400)
+        form.update(TRUSTED_PROXIES="127.0.0.1", PROXY_USERS="alice")
+        self.assertEqual(client.post("/authentication", data=form).status_code, 400)
+        form.update(PROXY_USERS="")
+        self.assertEqual(client.post("/authentication", data=form).status_code, 303)
+        integrations.restore()
+        first = app.app.test_client()
+        self.assertIn(b"Shared administrator", first.get("/settings").data)
+        self.assertEqual(
+            first.post(
+                "/preferences",
+                data=dict(field="accent", value="Blue", csrf=token(first)),
+            ).status_code,
+            303,
+        )
+        other = app.app.test_client()
+        self.assertIn(
+            b"--accent: #60a5fa;",
+            other.get("/", headers={"X-Forwarded-User": "someone"}).data,
+        )
+        self.assertEqual(
+            other.get(
+                "/settings",
+                environ_overrides={"REMOTE_ADDR": "10.0.0.2"},
+                headers={"X-Forwarded-For": "127.0.0.1"},
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            other.post(
+                "/preferences", data=dict(field="accent", value="Rose")
+            ).status_code,
+            403,
+        )
+        with patch.dict(connections.current, PROXY_USER_HEADER="Remote-User"):
+            self.assertEqual(other.get("/settings").status_code, 403)
+            self.assertNotIn(
+                b"--accent: #60a5fa;",
+                other.get("/", headers={"Remote-User": "Shared administrator"}).data,
+            )
+
+    def test_proxy_group_only(self):
+        integrations.restore()
+        client = signed_in()
+        form = dict(
+            csrf=token(client),
+            mode="proxy",
+            TRUSTED_PROXIES="127.0.0.1",
+            PROXY_GROUPS="staff",
+            PROXY_GROUP_HEADER="Roles",
+            PROXY_GROUP_SEPARATOR="|",
+        )
+        self.assertEqual(client.post("/authentication", data=form).status_code, 403)
+        headers = {"Roles": "users|staff"}
+        self.assertEqual(
+            client.post("/authentication", data=form, headers=headers).status_code, 303
+        )
+        integrations.restore()
+        self.assertEqual(client.get("/settings", headers=headers).status_code, 200)
+        self.assertEqual(
+            client.get("/settings", headers={"Roles": "users"}).status_code, 403
+        )
+        self.assertEqual(client.get("/settings").status_code, 403)
+
     def test_proxy_verification_feedback(self):
         integrations.restore()
         client = signed_in()

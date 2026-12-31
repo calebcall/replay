@@ -9,9 +9,9 @@
 </select></label>
 <div id="proxy-settings">
 <label>Trusted proxy address · required<input name="TRUSTED_PROXIES" value="{{proxy.TRUSTED_PROXIES}}" placeholder="Proxy hostname or IP address" required></label>
-<small>Enter the proxy that connects directly to Replay. It must authenticate users and replace incoming identity headers.</small>
-<label>Username header · required<input name="PROXY_USER_HEADER" value="{{proxy.PROXY_USER_HEADER}}" placeholder="Header name" required></label>
-<small>Use the header your proxy sets for the authenticated username.</small>
+<small>Replay received this request from <strong>{{request.remote_addr}}</strong>. Only trust an address that belongs to your authenticating proxy. Use its DNS name if its IP can change.</small>
+<label>Username header · <span id="username-requirement">optional</span><input name="PROXY_USER_HEADER" value="{{proxy.PROXY_USER_HEADER}}" placeholder="Leave blank for a shared profile"></label>
+<small>Leave blank to share favorites, accent color and row density. For individual profiles, enter the username header your proxy sets on every request.</small>
 <p>Everyone your proxy admits gets administrator access unless you restrict it below.</p>
 <details {{'open' if proxy_restricted}}><summary>Advanced access restrictions</summary>
 <label>Allowed usernames · optional<input name="PROXY_USERS" value="{{proxy.PROXY_USERS}}"></label>
@@ -44,9 +44,13 @@ function updateMode(){
    input.required=!hidden&&!["PROXY_USERS","PROXY_GROUPS"].includes(input.name);
   });
  }
+ const needsUser=!local && !!authForm.elements.PROXY_USERS.value.trim();
+ authForm.elements.PROXY_USER_HEADER.required=needsUser;
+ document.getElementById("username-requirement").textContent=needsUser?"required for username restrictions":"optional";
  document.getElementById("save-auth").hidden=local && {{local_auth|tojson}};
  document.getElementById("auth-error").hidden=true;
 }
+authForm.elements.PROXY_USERS.addEventListener("input", updateMode);
 authForm.elements.PROXY_GROUPS.addEventListener("input", updateMode);
 authForm.addEventListener("submit",async event=>{
  event.preventDefault();

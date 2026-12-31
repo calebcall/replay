@@ -19,6 +19,8 @@ ACCENTS = {
 
 
 def key():
+    if access.mode() == "proxy" and not access.identity_header():
+        return "preferences:shared-proxy"
     return f"preferences:{access.mode()}:{g.user}"
 
 

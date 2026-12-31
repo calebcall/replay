@@ -24,7 +24,7 @@ Open Requests at `/requests` or Settings at `/settings`. The original `/manage` 
 
 ### Personal preferences
 
-Choose an accent under Settings → Appearance. It applies across Replay. Star channels in Live to filter by Favorites, or use the compact rows button to fit more stations. Replay stores these choices in SQLite by authentication mode and username. Use the same identity on another device to see your settings. Changing your proxy username starts a separate set of preferences.
+Choose an accent under Settings → Appearance. It applies across Replay. Star channels in Live to filter by Favorites, or use the compact rows button to fit more stations. Replay stores these choices in SQLite by authentication mode and username, or in a separate shared profile when the proxy username header is blank. Use the same identity on another device to see your settings. Changing your proxy username starts a separate set of preferences.
 
 Guide tiles use blue for series and purple for movies. Open a listing to check what will play, or filter by availability. Channel logos load directly in the browser over HTTPS from the XMLTV feed’s image hosts. Initials appear when a logo is unavailable.
 
@@ -36,7 +36,9 @@ Until setup is complete, restrict access to the intended administrator. The firs
 
 ### Reverse proxy sign-in
 
-In **Settings → Authentication**, choose **Local account** or **Trusted proxy**. For proxy sign-in, configure the proxy to authenticate administrators and replace incoming identity headers. Restrict direct access to the backend. Enter the trusted proxy address and the username header it sends. Replay verifies both on the current request before switching. Everyone admitted has administrator privileges. You can restrict access by username, group, or both. Only group restrictions require a group header and separator. If both lists are configured, the user must match both.
+In **Settings → Authentication**, choose **Local account** or **Trusted proxy**. For proxy sign-in, configure the proxy to authenticate administrators and replace incoming identity headers. Restrict direct access to the backend. Enter the trusted proxy address. With the username header blank, every request from that address gets shared administrator access unless a group restriction applies. Protect every management route at the proxy. Replay cannot distinguish authenticated and anonymous traffic from that address on its own.
+
+Enter a username header for individual preferences or username restrictions. Once configured, the header must contain a single username on every management request. Group restrictions work independently and require a group header and separator. If both lists are configured, both checks must pass. Replay verifies the connecting proxy and any configured identity checks before switching.
 
 To switch back, choose Local account and verify the existing local credentials or create the account if one does not exist. This does not change the external proxy. Settings apply without a restart.
 
