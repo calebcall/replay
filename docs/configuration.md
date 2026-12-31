@@ -20,7 +20,7 @@ Mounted file matching works without a Silo API key. Use separate `TVShows` and `
 
 Explicit season and episode numbers in a filename take priority over the season folder. Episode-only names need a season folder. A TV listing’s air year can differ from the show’s premiere year, so Replay leaves competing show folders and multiple file versions ambiguous. Combined episodes, disc images and supplemental clips are excluded from single-episode matching.
 
-For air-date names, absolute numbering, or matches that depend on Silo metadata, connect **Providers → Silo** and select Silo API matching under **Settings → Matching and automation**. Silo must already have linked the file to the requested episode, and Replay still needs a readable mount. Set `SILO_MEDIA_ROOT` to the path Silo sees for the parent of your media folders. The guide must identify the episode by season and number. See [Silo’s naming rules](https://github.com/Silo-Server/silo-server/blob/878cd81c9c73fa17494292ac6c96f02f61e74619/docs/architecture/media-naming.md).
+For air-date names, absolute numbering, or matches that depend on Silo metadata, connect **Settings → Connections → Silo** and select Silo API matching under **Settings → Requests → Title matching**. Silo must already have linked the file to the requested episode, and Replay still needs a readable mount. Set `SILO_MEDIA_ROOT` to the path Silo sees for the parent of your media folders. The guide must identify the episode by season and number. See [Silo’s naming rules](https://github.com/Silo-Server/silo-server/blob/878cd81c9c73fa17494292ac6c96f02f61e74619/docs/architecture/media-naming.md).
 
 ## Interactive guide and playback rules
 
@@ -28,15 +28,15 @@ Open the guide at the service root. Select a program for its original listing, s
 
 In file mode, select a channel name to set its fallback rule. By default a missing episode can use another local episode of the same series. This includes verified Sonarr downloads managed by Replay, even when those episodes have no upcoming airing of their own. Replay prefers the same season and protects scheduled substitutes from cleanup. The optional channel rule also allows reruns from that channel's matched listings of the same type and scheduled duration. Choose No substitute to disable substitutions. Unidentified and ambiguous listings use the selected filler. The XMLTV export describes what plays. Substitutes never count as exact coverage or remove the original from request planning.
 
-Configure the XMLTV URL and refresh interval in **Providers**. Public XML file URLs and local paths are visible. Replay masks addresses with query strings, token-like paths or non-file endpoints. Choose **Show** to retrieve a masked URL or **Hide** to cover it again. Masking is a display precaution. Anyone with Replay administrator access can reveal the URL. **Delete connection** asks for confirmation before removing the saved settings.
+Configure the XMLTV URL and refresh interval in **Settings → Connections**. Public XML file URLs and local paths are visible. Replay masks addresses with query strings, token-like paths or non-file endpoints. Choose **Show** to retrieve a masked URL or **Hide** to cover it again. Masking is a display precaution. Anyone with Replay administrator access can reveal the URL. **Delete connection** asks for confirmation before removing the saved settings.
 
 **Test connection** checks the next 48 hours. It counts channels with usable listings, channels with continuous coverage and listings with recognizable episode numbers or movie categories. A feed with complete schedules can still lack the metadata Replay needs for matching. These counts do not check your media library. Select channels in Settings.
 
-When a proposed XMLTV source lacks selected channel IDs, **Test connection** lists them. **Save** asks for confirmation before switching. Replay keeps the selection so you can replace missing IDs under **Settings → Guide channels**. Saving can reuse a successful check of the same address and selection for five minutes. The guide refresh still downloads the schedule. If a provider rate limits a refresh, Requests shows the responding host and HTTP 429. Preview and playback share the four-encoder limit.
+When a proposed XMLTV source lacks selected channel IDs, **Test connection** lists them. **Save** asks for confirmation before switching. Replay keeps the selection so you can replace missing IDs under **Settings → Channels**. Saving can reuse a successful check of the same address and selection for five minutes. The guide refresh still downloads the schedule. If a provider rate limits a refresh, Requests shows the responding host and HTTP 429. Preview and playback share the four-encoder limit.
 
 ## Playback timing
 
-Choose a schedule under **Settings → Playback timing**. The stream, Replay guide and XMLTV export use the same timeline. Requests and retention still follow the source listings.
+Choose a schedule under **Settings → Playback**. The stream, Replay guide and XMLTV export use the same timeline. Requests and retention still follow the source listings.
 
 - **Bonus episodes** (default) plays consecutive episodes back to back. After each airing, Replay checks the saved time against up to eight nearby local episodes of that series, preferring the same season and excluding scheduled files. It reserves time for the remaining programs and starts the next show on schedule.
 - **Daily resync** carries unused time across series changes. Pick a local time and time zone (initially midnight UTC). Replay realigns at the first broadcast start at or after that time. Movies play in sequence. Missing listings and guide gaps contribute time for bonuses. Replay prefers unused episodes from series already played that day on the channel, including verified Sonarr imports. It can reuse scheduled episodes with a two-hour buffer around other plays. If no full episode fits, the remaining time stays off air before resync. A channel without playable series may still have long gaps.
@@ -49,7 +49,7 @@ Four 22-minute episodes in two hours can fit a fifth episode and leave ten minut
 
 Select a station name in the guide to choose substitutions and filler for unavailable programming. Options include an off-air card, a station ID with the next playable title, and a rotation of local clips. Each selected clip can play once per break when it fits, with a one-second margin. The station ID fills any time left. An empty clip selection falls back to the station ID.
 
-Mount approved clips read-only under `/app/data/filler`. Open Settings → Broadcast filler to choose up to 40 shared clips or a separate selection for each station. Clear a station’s selection to inherit the shared clips. Save the per-channel rule from the guide. The next refresh applies changes. Filler never triggers a media request or changes the original schedule.
+Mount approved clips read-only under `/app/data/filler`. Open Settings → Playback → Broadcast filler to choose up to 40 shared clips or a separate selection for each station. Clear a station’s selection to inherit the shared clips. Save the per-channel rule from the guide. The next refresh applies changes. Filler never triggers a media request or changes the original schedule.
 
 
 ### Smart fallback and on-screen graphics
@@ -68,19 +68,19 @@ Open Requests at `/requests` or Settings at `/settings`. The initial deployment 
 
 ### Automatic requests by channel
 
-Go to **Settings → Automatic requests by channel**. Both modes keep every guide channel in the M3U and XMLTV feeds and allow one-time requests.
+Go to **Settings → Channels**. Both modes keep every guide channel in the M3U and XMLTV feeds and allow one-time requests.
 
-- **Choose in Replay** requires no Silo key. Check the stations that can trigger downloads. New stations start unchecked. Existing installations keep their previously selected lineup eligible on upgrade.
-- **Silo** follows one playlist. Save a Silo connection under Providers with access to read the TV admin source and channel lists. A refresh-only key cannot read those lists. Select the playlist that imports Replay’s M3U and save. In Silo, set new channels to start disabled if you want to preview them first.
+- **Channels checked below** requires no Silo key. Check the stations that can trigger downloads. New stations start unchecked. Existing installations keep their previously selected lineup eligible on upgrade.
+- **Silo** follows one playlist. Save a Silo connection under Settings → Connections with access to read the TV admin source and channel lists. A refresh-only key cannot read those lists. Select the playlist that imports Replay’s M3U and save. In Silo, set new channels to start disabled if you want to preview them first.
 
 On each Replay guide refresh, only present, enabled channels in the enabled playlist qualify. Replay matches exact guide IDs, even if you rename a channel. If Silo is unavailable or the list is incomplete, automatic requests pause. Refresh Silo’s playlist after adding channels, then refresh Replay to pick up changes immediately. Disabling a channel stops new automatic requests on the next refresh and leaves existing downloads and retention rules alone.
 
 ### Provider setup
 
-Choose TV and movie providers independently. Open Providers to test and save connections. Replay refreshes root folders and quality profiles when you open Providers and keeps the last known options in SQLite for each configured Sonarr and Radarr server. Use Test connection for a new address or API key. Save checks both selections against the live server. Saved connections persist across restarts. Removing a connection disconnects that provider. Set each server URL without the API suffix. Verify mappings, profiles, guide coverage and the daily limit before enabling automatic requests. Set **Requests per UTC day** to **0** for no daily limit (the default). A positive limit counts each attempted submission once across all channels. Turn off **Automatic requests** to pause automatic submissions. The tracked storage limit still applies. Uncertain writes stay in Review and do not retry automatically.
+Choose TV and movie providers independently. Open Settings → Connections to test and save connections. Replay refreshes root folders and quality profiles when you open Settings → Connections and keeps the last known options in SQLite for each configured Sonarr and Radarr server. Use Test connection for a new address or API key. Save checks both selections against the live server. Saved connections persist across restarts. Removing a connection disconnects that provider. Set each server URL without the API suffix. Verify mappings, profiles, guide coverage and the daily limit before enabling automatic requests. Set **Requests per UTC day** to **0** for no daily limit (the default). A positive limit counts each attempted submission once across all channels. Turn off **Automatic requests** to pause automatic submissions. The tracked storage limit still applies. Uncertain writes stay in Review and do not retry automatically.
 
 - Silo rechecks eligibility and requests explicit seasons. Seerr requests one movie or season through its approval workflow. Replay never removes their files.
-- Choose **Shared library** for existing Sonarr and Radarr servers. Select the root folders mapped to /media/TVShows and /media/Movies. Replay never adopts existing titles. New entries start unmonitored. Moving, monitoring or changing tags ends management. Shared cleanup requires explicit opt-in under Settings → Matching and automation.
+- Choose **Shared library** for existing Sonarr and Radarr servers. Select the root folders mapped to /media/TVShows and /media/Movies. Replay never adopts existing titles. New entries start unmonitored. Moving, monitoring or changing tags ends management. Shared cleanup requires explicit opt-in under Settings → Requests → Title matching.
 - Choose **Dedicated to Replay** only for separate instances with exclusive writable roots at /replay/TVShows or /replay/Movies. Mount the same parent read-only for Replay using TEMP_MEDIA_DIR. Sonarr targets individual episodes and Radarr targets movies. Check Review records before retrying.
 
 ### Library naming
@@ -119,8 +119,8 @@ For automatic retries, Replay checks each attempt in order. The first grab must 
 
 ### Seerr setup
 
-1. Open **Providers → Seerr**. Enter the URL reachable from Replay and the API key from Seerr’s General settings. Test connection checks both authentication and read access to requests. Save the connection.
-2. Under **Settings → Request providers**, choose Seerr for TV, movies or both. Save and let the guide refresh. This selection is independent of library matching and Smart playback.
+1. Open **Settings → Connections → Seerr**. Enter the URL reachable from Replay and the API key from Seerr’s General settings. Test connection checks both authentication and read access to requests. Save the connection.
+2. Under **Settings → Requests**, choose Seerr for TV, movies or both. Save and let the guide refresh. This selection is independent of library matching and Smart playback.
 3. Under **Requests → Missing media** or in the TV guide, select a title and enter its TMDB ID. Confirm the movie or **entire season**. A manual request works with automation disabled. For individual episodes, use Sonarr.
 4. Replay checks the title, movie year or TV season and existing activity before submitting. A different season can be requested when another season already exists. Seerr handles approvals and download settings. API key privileges can allow immediate approval.
 
@@ -153,7 +153,7 @@ Failed downloads remain in acquisition history. Replay checks for later retries 
 
 ### Personal preferences
 
-Choose an accent under Settings → Appearance. It applies across Replay. Star channels in Live to filter by Favorites, or use the compact rows button to fit more stations. Replay stores these choices in SQLite by authentication mode and username, or in a separate shared profile when the proxy username header is blank. Use the same identity on another device to see your settings. Changing your proxy username starts a separate set of preferences.
+Choose an accent under Settings → Account → Appearance. It applies across Replay. Star channels in Live to filter by Favorites, or use the compact rows button to fit more stations. Replay stores these choices in SQLite by authentication mode and username, or in a separate shared profile when the proxy username header is blank. Use the same identity on another device to see your settings. Changing your proxy username starts a separate set of preferences.
 
 Guide tiles use blue for series and purple for movies. Open a listing to check what will play, or filter by availability. Channel logos load directly in the browser over HTTPS from the XMLTV feed’s image hosts. Initials appear when a logo is unavailable.
 
@@ -165,7 +165,7 @@ Until setup is complete, restrict access to the intended administrator. The firs
 
 ### Reverse proxy sign-in
 
-In **Settings → Authentication**, choose **Local account** or **Trusted proxy**. For proxy sign-in, configure the proxy to authenticate administrators and replace incoming identity headers. Restrict direct access to the backend. Enter the trusted proxy address. With the username header blank, every request from that address gets shared administrator access unless a group restriction applies. Protect every management route at the proxy. Replay cannot distinguish authenticated and anonymous traffic from that address on its own.
+In **Settings → Account → Authentication**, choose **Local account** or **Trusted proxy**. For proxy sign-in, configure the proxy to authenticate administrators and replace incoming identity headers. Restrict direct access to the backend. Enter the trusted proxy address. With the username header blank, every request from that address gets shared administrator access unless a group restriction applies. Protect every management route at the proxy. Replay cannot distinguish authenticated and anonymous traffic from that address on its own.
 
 Enter a username header for individual preferences or username restrictions. Once configured, the header must contain a single username on every management request. Group restrictions work independently and require a group header and separator. If both lists are configured, both checks must pass. Replay verifies the connecting proxy and any configured identity checks before switching.
 
@@ -192,7 +192,7 @@ These results cover the feeds tested on December 31, 2026. **Compatible** means 
 
 **Schedules Direct trial limitation.** The tested trial provided three days of listings for up to 100 stations. Other stations returned `Membership Required` in place of program titles. Replay counts these placeholders toward time coverage, so check actual titles on your chosen stations even if **Test connection** reports full coverage.
 
-For other XMLTV feeds, open **Providers → XMLTV → Test connection**. Check both the 48-hour coverage and the number of listings with recognized metadata before switching providers. Channel IDs can differ between services, so review your selections in **Settings → Guide channels** after switching.
+For other XMLTV feeds, open **Settings → Connections → XMLTV → Test connection**. Check both the 48-hour coverage and the number of listings with recognized metadata before switching providers. Channel IDs can differ between services, so review your selections in **Settings → Channels** after switching.
 
 ## Compatibility and testing
 

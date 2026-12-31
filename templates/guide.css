@@ -1253,3 +1253,63 @@ button[aria-busy="true"]::after {
   margin: 0;
   accent-color: var(--accent);
 }
+
+/* Settings share a single navigation row and a consistent field column. */
+.admin.preferences {max-width: 1120px;}
+.settings-tabs {
+  display:flex; gap:28px; margin:16px 0 0;
+  border-bottom:1px solid var(--line);
+}
+.settings-tabs a {
+  padding:12px 0; margin-bottom:-1px; border-bottom:3px solid transparent;
+  color:var(--quiet); font-weight:700;
+}
+.settings-tabs a[aria-current] {border-color:var(--accent);color:var(--ink)}
+.settings-tabs a:hover, .services a:hover {color:white}
+.preferences section {
+  background:none; border:0; border-bottom:1px solid var(--line);
+  border-radius:0; margin:0; padding:28px 0; overflow:visible;
+}
+.preferences .setting {grid-template-columns:minmax(0, 32%) minmax(0, 1fr);gap:44px}
+.preferences section > div:first-child {align-self:start}
+.preferences .save {margin:22px 0 0}
+.preferences .connection-layout {
+  display:grid;grid-template-columns:220px minmax(0,1fr);gap:44px;
+  align-items:start;margin-top:28px;
+}
+.connection-layout section.setting {grid-template-columns: minmax(0,1fr);gap:22px;padding:0;border:0;max-width:660px}
+.services {display:grid;gap:4px}
+.services a {
+  display:flex;align-items:center;justify-content:space-between;
+  padding:12px 14px; color:var(--quiet);border-radius:10px;font-weight:700;
+}
+.services small {font-size:12px;font-weight:500}
+.services [aria-current] {background:#25252b;color:var(--ink)}
+.services [aria-current] small {color:var(--ink)}
+.preferences #manual-channels {gap:0}
+.preferences #manual-channels > div {
+  display:flex; align-items:center; gap:12px;
+  padding:10px 0;border-bottom:1px solid var(--line);margin:0;
+}
+.preferences #manual-channels > div:last-child {border-bottom:0;padding-bottom:0}
+#manual-channels input {flex:none}
+#manual-channels label {flex:1; min-width:0;}
+#manual-channels button {padding:6px 12px;font-size:12px}
+#manual-channels.following input {display:none}
+#manual-channels.following label {cursor:default}
+.preferences #results:not(:empty) {display:grid;gap:6px;max-height:280px;overflow:auto}
+.preferences #results button {text-align:left;white-space:normal}
+.preferences p a,.preferences small a {text-decoration:underline;text-underline-offset:3px;color:var(--ink)}
+.preferences h2 {font-size:20px}
+.preferences #save-auth {background:var(--accent);color:black}
+@media(max-width:780px){
+ .preferences .setting,.preferences .connection-layout {grid-template-columns:minmax(0,1fr);gap:18px}
+ .preferences section {padding:22px 0}
+ .services {display:flex;flex-wrap:wrap;gap:2px}
+ .services a {padding:8px;font-size:13px}
+ .services small {display:none}
+ .settings-tabs {gap:8px;justify-content:space-between;flex-wrap:wrap;font-size:clamp(11px,3vw,13px)}
+ .settings-tabs a {padding:8px 0}
+}
+
+.preferences #filler button {justify-self:start}

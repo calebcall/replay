@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Providers · Replay</title>
+<title>Settings · Connections · Replay</title>
 <style>{% include 'guide.css' %}
 :root { --accent: {{accent}}; }
 .actions{display:flex;gap:8px;flex-wrap:wrap}
@@ -13,12 +13,16 @@ output[data-state=error]{color:#ff9797}
 output[data-state=warning]{color:#f3c784}
 button:disabled{cursor:wait;opacity:.6}
 </style><body>{% include 'nav.html' %}
-<main class="admin">
-<div class="heading"><div><h1>Providers</h1><p>Connect your services here. Choose where requests go in <a href="./settings#providers">Settings</a>.</p></div></div>
+<main class="admin preferences">
+{% include 'settings-nav.html' %}
+<div class="connection-layout">
+<div class="services" role="navigation" aria-label="Connections">
+{% for row in rows %}<a href="#{{row.id}}" data-service="{{row.id}}">{{row.title}}<small>{{'Saved' if row.configured else 'Set up'}}</small></a>{% endfor %}
+</div>
 {% for row in rows %}
-<section class="setting" id="{{row.id}}">
+<section class="setting" data-panel="" id="{{row.id}}" {{'hidden' if not loop.first}}>
 <div><h2>{{row.title}}</h2>
-<p>{{'Saved in Replay' if row.configured else 'Not configured'}}</p>
+{% if row.id=='xmltv' %}<p>Import listings, then choose <a href="./settings#channels-section">channels</a> for your guide.</p>{% elif row.id=='silo' %}<p>Optional for file matching. Connect Silo to follow a playlist or use its catalog and requests.</p>{% endif %}
 {% if row.id=='seerr' %}<p>Use the API key from Seerr’s General settings. Test checks account and request access. Select Seerr in <a href="./settings#providers">Request providers</a> for movies or entire TV seasons.</p>{% endif %}
 {% if row.quality %}<p>{{'Root folders and quality profiles refresh automatically.' if row.configured else 'Test the connection to load root folders and quality profiles.'}} Use the root that maps to Replay’s {{'TVShows' if row.id=='sonarr' else 'Movies'}} mount.</p>{% endif %}
 </div>
@@ -51,7 +55,7 @@ button:disabled{cursor:wait;opacity:.6}
 <div class="actions"><button value="test">Test connection</button><button value="save">Save</button>{% if row.saved %}<button value="remove" formnovalidate>Delete connection</button>{% endif %}</div>
 <output role="status"></output>
 </form></section>
-{% endfor %}</main>
+{% endfor %}</div></main>
 <script>
 {% include "providers.js" %}
 </script></body></html>

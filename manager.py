@@ -84,7 +84,21 @@ def settings(db):
     return {**DEFAULT, **load(db, "config", {})}
 
 
-def validate(data):
+def section_settings(cfg, form, section):
+    fields = {
+        "channels": ("channels",),
+        "playback": ("timing", "resync_time", "resync_zone"),
+        "requests": ("series", "movie", "hours", "daily", "grace", "budget", "mapping"),
+    }[section]
+    data = dict(
+        cfg, channels=",".join(cfg["channels"]), mapping=json.dumps(cfg["mapping"])
+    )
+    data.update({k: form[k] for k in fields})
+    checked = validate(data, require_channels=section == "channels")
+    return {**cfg, **{k: checked[k] for k in fields}}
+
+
+def validate(data, *, require_channels=True):
     cfg = {k: int(data[k]) for k in LIMITS}
     for k, (lo, hi) in LIMITS.items():
         if not lo <= cfg[k] <= hi:
@@ -105,7 +119,7 @@ def validate(data):
     cfg["channels"] = sorted(
         set(x.strip() for x in data["channels"].split(",") if x.strip())
     )
-    if not cfg["channels"]:
+    if require_channels and not cfg["channels"]:
         raise ValueError("channels")
     m = json.loads(data["mapping"])
     if not isinstance(m, dict) or len(m) > 500:

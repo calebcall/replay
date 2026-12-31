@@ -319,6 +319,75 @@ class ConfigTests(TestCase):
             app.app.test_client().get("/settings", headers=headers).status_code, 303
         )
 
+    def test_settings_sections_save_independently(self):
+        integrations.restore()
+        c = signed_in()
+        csrf = token(c)
+        playback = dict(
+            csrf=csrf,
+            section="playback",
+            timing="daily",
+            resync_zone="UTC",
+            resync_time="02:30",
+        )
+        self.assertEqual(
+            c.post("/manage", data=playback).location, "./settings#playback"
+        )
+        form = dict(
+            csrf=csrf,
+            section="requests",
+            series="off",
+            movie="off",
+            hours="72",
+            daily="2",
+            budget="100",
+            grace="12",
+            mapping="{}",
+            match="files",
+            AUTO_REQUEST="true",
+            AUTO_CLEANUP="false",
+        )
+        self.assertEqual(c.post("/operation", data=form).status_code, 303)
+        self.assertEqual(
+            c.post(
+                "/operation", data=dict(form, hours="0", AUTO_REQUEST="false")
+            ).status_code,
+            400,
+        )
+        self.assertEqual(connections.get("AUTO_REQUEST"), "true")
+        channels = dict(
+            csrf=csrf,
+            section="channels",
+            original_channels="",
+            channels="a,b",
+            request_channel="a",
+            silo_source="",
+            hours="24",
+        )
+        self.assertEqual(c.post("/manage", data=channels).status_code, 303)
+        self.assertEqual(c.post("/manage", data=channels).status_code, 409)
+        self.assertEqual(
+            c.post(
+                "/manage", data=dict(playback, channels="c", silo_source="")
+            ).status_code,
+            303,
+        )
+        with closing(manager.connect()) as db:
+            cfg = manager.settings(db)
+            self.assertEqual(cfg["channels"], ["a", "b"])
+            self.assertEqual(cfg["request_channels"], ["a"])
+            self.assertEqual(cfg["hours"], 72)
+            self.assertEqual(cfg["resync_time"], "02:30")
+
+    def test_connections_are_part_of_settings(self):
+        integrations.restore()
+        c = signed_in()
+        for path in ("/settings", "/providers"):
+            page = c.get(path).data
+            self.assertNotIn(b">Providers</a>", page)
+            self.assertIn(b'data-tab="connections"', page)
+            self.assertIn(b'href="./settings" aria-current="page"', page)
+
     def test_operation_and_setup(self):
         integrations.restore()
         c = app.app.test_client()

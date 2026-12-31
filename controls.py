@@ -221,15 +221,24 @@ def register(app):
                     )
                 else:
                     try:
-                        new = manager.validate(
-                            {
-                                **request.form,
-                                **{
-                                    k: cfg[k]
-                                    for k in ("series_quality", "movie_quality")
-                                },
-                            }
-                        )
+                        section = request.form.get("section")
+                        if section is not None and section not in (
+                            "channels",
+                            "playback",
+                        ):
+                            abort(400)
+                        if section:
+                            new = manager.section_settings(cfg, request.form, section)
+                        else:
+                            new = manager.validate(
+                                {
+                                    **request.form,
+                                    **{
+                                        k: cfg[k]
+                                        for k in ("series_quality", "movie_quality")
+                                    },
+                                }
+                            )
                     except (ValueError, KeyError, TypeError):
                         abort(
                             400,
@@ -241,31 +250,37 @@ def register(app):
                                 409,
                                 "Connections changed. Reload Settings and try again.",
                             )
-                        for name in (new["series"], new["movie"]):
+                        for name in () if section else (new["series"], new["movie"]):
                             if name != "off" and not integrations.configured(name):
                                 abort(
                                     400,
-                                    f"Connect {integrations.NAMES[name]} under Providers before choosing it for requests.",
+                                    f"Connect {integrations.NAMES[name]} in Settings → Connections before choosing it for requests.",
                                 )
-                        source = request.form.get(
-                            "silo_source", cfg.get("silo_source", "")
-                        )
-                        if (
-                            source
-                            and source != cfg.get("silo_source")
-                            and not integrations.configured("silo")
-                        ):
-                            abort(400, "Connect Silo before choosing a playlist.")
-                        new["silo_source"] = source
-                        selected = (
-                            request.form.getlist("request_channel")
-                            if "silo_source" in request.form
-                            else cfg.get("request_channels", cfg["channels"])
-                        )
-                        new["request_channels"] = sorted(
-                            set(new["channels"]).intersection(selected)
-                        )
-                        expedite = request.form.get("clean_removed") == "1"
+                        if section == "channels" and request.form.get(
+                            "original_channels"
+                        ) != ", ".join(cfg["channels"]):
+                            abort(409, "Channels changed. Reload before saving.")
+                        expedite = False
+                        if section != "playback":
+                            source = request.form.get(
+                                "silo_source", cfg.get("silo_source", "")
+                            )
+                            if (
+                                source
+                                and source != cfg.get("silo_source")
+                                and not integrations.configured("silo")
+                            ):
+                                abort(400, "Connect Silo before choosing a playlist.")
+                            new["silo_source"] = source
+                            selected = (
+                                request.form.getlist("request_channel")
+                                if "silo_source" in request.form
+                                else cfg.get("request_channels", cfg["channels"])
+                            )
+                            new["request_channels"] = sorted(
+                                set(new["channels"]).intersection(selected)
+                            )
+                            expedite = request.form.get("clean_removed") == "1"
                         if expedite and request.form.get(
                             "original_channels"
                         ) != ", ".join(cfg["channels"]):
@@ -287,7 +302,12 @@ def register(app):
                         flash("Settings saved. Guide refresh queued.")
                 wake.set()
                 return redirect(
-                    "./requests#history" if "pin" in request.form else "./settings", 303
+                    "./requests#history"
+                    if "pin" in request.form
+                    else "./settings#playback"
+                    if request.form.get("section") == "playback"
+                    else "./settings",
+                    303,
                 )
             jobs = [
                 dict(row) for row in db.execute(manager.HISTORY + " ORDER BY j.id DESC")

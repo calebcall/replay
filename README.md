@@ -87,7 +87,7 @@ Open your `BASE_URL` in a browser and create an administrator account with a pas
 
 Replay has successfully read schedules and recognized episode or movie metadata from **Schedules Direct**, **EPGShare**, **NZXMLTV**, and **Australian Freeview**. See [tested XMLTV providers](docs/configuration.md#tested-xmltv-providers) for the exact feeds, trial restrictions, and limitations of EPG.pw.
 
-1. Open **Providers → XMLTV**.
+1. Open **Settings → Connections → XMLTV**.
 2. Enter your guide provider’s HTTP or HTTPS URL. For a local file, place it in the `config/` folder beside `compose.yaml` and enter `/app/config/guide.xml` or `/app/config/guide.xml.gz`.
 3. Select **Test connection**. Check the 48-hour coverage and the number of listings with usable episode or movie metadata, then select **Save**. The default refresh interval is 1,800 seconds (30 minutes).
 
@@ -95,8 +95,8 @@ Replay has successfully read schedules and recognized episode or movie metadata 
 
 ### 5. Choose a channel
 
-1. Open **Settings → Guide channels**. Search for a station that airs something in your library.
-2. Select **Add** beside the station, then **Save & refresh**.
+1. Open **Settings → Channels**. Search for a station that airs something in your library.
+2. Select **Add** beside the station, then **Save channels**.
 3. Open **TV guide**. Select a matched listing to preview it. The first refresh can take several minutes while Replay measures file runtimes.
 
 ![Searching for Cinema with one channel already selected](docs/images/channels.png)
@@ -111,17 +111,17 @@ For LAN addresses, enable **Allow private network addresses** on both sources. R
 
 ## Customize playback
 
-Under **Settings → Playback timing**, Replay defaults to playing consecutive episodes back to back. Four 22-minute episodes in a two-hour block leave room for a fifth episode and ten minutes off air. The next show starts on schedule. The exported guide reflects actual playback.
+Under **Settings → Playback**, Replay defaults to playing consecutive episodes back to back. Four 22-minute episodes in a two-hour block leave room for a fifth episode and ten minutes off air. The next show starts on schedule. The exported guide reflects actual playback.
 
 Choose **Daily resync** to carry saved time across show changes until a local time you choose. Select a channel name in the guide to configure substitutes for missing programs.
 
 ## Optional requests
 
-Connect Sonarr, Radarr, Seerr or Silo under **Providers**, then choose TV and movie providers in **Settings → Request providers**. Check **Requests → Missing media** before enabling automation. Sonarr targets individual episodes. Seerr and Silo request entire seasons.
+Connect Sonarr, Radarr, Seerr or Silo under **Settings → Connections**, then choose TV and movie providers in **Settings → Requests**. Check **Requests → Missing media** before enabling automation. Sonarr targets individual episodes. Seerr and Silo request entire seasons.
 
 Sonarr and Radarr choose the folders and filenames for new titles. Replay records ownership in its own database without adding a Replay tag or naming prefix. Stopping Replay leaves those titles usable in your library.
 
-New channels start in preview in **Settings → Automatic requests by channel**. Check the channels you want to download for, or choose your Replay playlist in Silo to follow its enabled channels. Manual selection works without a Silo API key.
+New channels start in preview in **Settings → Channels**. Check the channels you want to download for, or choose your Replay playlist in Silo to follow its enabled channels. Manual selection works without a Silo API key.
 
 Automatic requests start off. **Zero means no daily limit.** Set a positive cap before enabling automation if you want to limit the initial queue. Cleanup starts in dry run.
 

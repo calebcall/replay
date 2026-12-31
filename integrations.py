@@ -292,7 +292,16 @@ def remember_options(name, values, result):
             manager.save(db, key, options)
 
 
-def save(name, changes, quality=None, interval=None, options=None, *, account=None):
+def save(
+    name,
+    changes,
+    quality=None,
+    interval=None,
+    options=None,
+    *,
+    account=None,
+    request_form=None,
+):
     with lock, closing(manager.connect()) as db:
         db.execute("BEGIN IMMEDIATE")
         if connections.stale():
@@ -334,6 +343,17 @@ def save(name, changes, quality=None, interval=None, options=None, *, account=No
                 "INSERT OR REPLACE INTO settings VALUES(?,?)", (k, json.dumps(v))
             )
 
+        if request_form is not None:
+            cfg = manager.section_settings(
+                manager.settings(db), request_form, "requests"
+            )
+            for provider in (cfg["series"], cfg["movie"]):
+                if provider != "off" and not configured(provider):
+                    abort(
+                        400,
+                        f"Set up {NAMES[provider]} in Settings → Connections first.",
+                    )
+            write("config", cfg)
         if account is not None:
             write("account", account)
         if quality is not None:
@@ -395,7 +415,7 @@ def register(app, wake):
         if match not in ("files", "silo"):
             abort(400)
         if match == "silo" and not configured("silo"):
-            abort(400, "Connect Silo under Providers before using API matching.")
+            abort(400, "Connect Silo in Settings → Connections before using API matching.")
         values = {"MATCH_MODE": match}
         for field in ("AUTO_REQUEST", "AUTO_CLEANUP"):
             allowed = (
@@ -415,11 +435,19 @@ def register(app, wake):
         ):
             abort(400, "Shared cleanup requires a shared Sonarr or Radarr connection.")
         try:
-            save("operation", values)
-        except ValueError:
-            abort(409, "Settings changed. Reload before saving.")
+            save(
+                "operation",
+                values,
+                request_form=request.form
+                if request.form.get("section") == "requests"
+                else None,
+            )
+        except (TypeError, KeyError, ValueError) as exc:
+            if str(exc).startswith("Settings changed"):
+                abort(409, "Settings changed. Reload before saving.")
+            abort(400, "Check the request limits, provider choices and ID mappings.")
         wake.set()
-        flash("Matching and automation saved. Guide refresh queued.")
+        flash("Request settings saved. Guide refresh queued.")
         return redirect("./settings#operation", 303)
 
     @app.route("/providers", methods=["GET", "POST"])
@@ -523,7 +551,8 @@ def register(app, wake):
             cached = {name: manager.load(db, "options:" + name, {}) for name in QUALITY}
             interval = manager.load(db, "refresh_seconds", 1800)
         rows = []
-        for name, title in NAMES.items():
+        for name in ("xmltv", "silo", "sonarr", "radarr", "seerr"):
+            title = NAMES[name]
             fields = keys(name)
             url = connections.get(fields[0], "")
             options = cached.get(name, {})
