@@ -165,10 +165,33 @@ if(location.hash==='#missing' && !location.search)location.replace('./requests?v
 <option value="{{value}}" {{'selected' if cfg.timing==value}}>{{title}}</option>{% endfor %}</select></label>
 <div id="daily-sync" class="field-help" {{'hidden' if cfg.timing!='daily'}}>
 <label>Resync at<input type="time" name="resync_time" required value="{{cfg.resync_time}}"></label>
-<label>Time zone<select name="resync_zone">{% for zone in zones %}<option {{'selected' if zone==cfg.resync_zone}}>{{zone}}</option>{% endfor %}</select></label>
-<small>Shows may start early. Replay realigns at the first broadcast start at or after this local time. Movies and missing listings no longer reset timing. Replay can reuse episodes with a two-hour buffer. Time left without a fitting episode stays off air.</small>
+<label>Time zone<select name="resync_zone" id="resync-zone" {{'required' if cfg.timing=='daily'}}>
+{% if cfg.resync_zone not in zones %}<option value="" selected>Choose a time zone</option>{% endif %}
+{% for zone in zones %}<option {{'selected' if zone==cfg.resync_zone}}>{{zone}}</option>{% endfor %}
+</select></label>
+{% if cfg.resync_zone not in zones %}<small>Your previous setting uses the server clock. Choose a time zone and save the schedule.</small>{% endif %}
+<small>Replay realigns at the first broadcast start at or after this time in the selected zone. The schedule is shared by all viewers.</small>
 </div></div></section>
-<script>document.getElementById('timing').onchange=function(){document.getElementById('daily-sync').hidden=this.value!=='daily'}</script>
+<script>
+{
+  const timing = document.getElementById('timing');
+  const zone = document.getElementById('resync-zone');
+  timing.onchange = () => {
+    document.getElementById('daily-sync').hidden = timing.value !== 'daily';
+    zone.required = timing.value === 'daily';
+  };
+  // Offer a shortcut without changing the shared schedule when a viewer travels.
+  const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const local = Array.from(zone.options).find(option => option.value === detected);
+  if (local) {
+    const saved = zone.value;
+    local.label = detected + ' (this device)';
+    if (zone.options[0].value === '') zone.options[0].after(local);
+    else zone.prepend(local);
+    zone.value = saved;
+  }
+}
+</script>
 <div class="save"><button>Save schedule</button></div></form>{% if admin %}<section id="filler" class="setting"><div><h2>Broadcast filler</h2>
 <p>Choose clips for gaps and early endings. Select a station in the <a href="./">broadcast guide</a> to enable clips or station IDs for that channel.</p></div>
 <form method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}"><label>Clip selection<select name="scope"><option value="">Shared library</option>{% for key in cfg.channels %}<option value="{{key}}">{{key}}</option>{% endfor %}</select></label><button name="filler" value="browse">Choose filler clips</button></form></section>{% endif %}

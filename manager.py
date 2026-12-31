@@ -4,7 +4,7 @@ import json
 import sqlite3
 import time
 from datetime import datetime
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import available_timezones
 
 import requests
 
@@ -13,6 +13,9 @@ import providers
 import request_channels
 import title_lookup
 from lineup import DATA
+
+# Exclude host-dependent files and placeholders from both the UI and form posts.
+RESYNC_ZONES = sorted(available_timezones() - {"localtime", "Factory", "posixrules"})
 
 OPTIONS = {
     "series": ["off", "sonarr", "silo", "seerr"],
@@ -104,6 +107,10 @@ def section_settings(cfg, form, section):
         cfg, channels=",".join(cfg["channels"]), mapping=json.dumps(cfg["mapping"])
     )
     data.update({k: form[k] for k in fields})
+    # A legacy server-clock selection must not block changes to other sections.
+    # Only the fields for this section are copied back to the saved config.
+    if section != "playback":
+        data["resync_zone"] = DEFAULT["resync_zone"]
     checked = validate(data, require_channels=section == "channels")
     return {**cfg, **{k: checked[k] for k in fields}}
 
@@ -122,10 +129,10 @@ def validate(data, *, require_channels=True):
     if cfg["timing"] not in ("fixed", "compact", "bonus", "daily"):
         raise ValueError("timing")
     datetime.strptime(cfg["resync_time"], "%H:%M")
-    try:
-        ZoneInfo(cfg["resync_zone"])
-    except ZoneInfoNotFoundError as exc:
-        raise ValueError("resync_zone") from exc
+    if not cfg["resync_zone"] and cfg["timing"] != "daily":
+        cfg["resync_zone"] = DEFAULT["resync_zone"]
+    if cfg["resync_zone"] not in RESYNC_ZONES:
+        raise ValueError("resync_zone")
     cfg["channels"] = sorted(
         set(x.strip() for x in data["channels"].split(",") if x.strip())
     )

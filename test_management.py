@@ -320,6 +320,9 @@ class Management(TestCase):
             dict(timing="unknown"),
             dict(resync_time="26:00"),
             dict(resync_zone="bad/zone"),
+            dict(resync_zone="localtime"),
+            dict(resync_zone="Factory"),
+            dict(resync_zone="posixrules"),
         ):
             self.assertEqual(
                 http.post("/manage", data=dict(data, **changes)).status_code, 400
@@ -329,6 +332,35 @@ class Management(TestCase):
         self.assertIn(b'value="daily" selected', page)
         self.assertIn(b'value="02:15"', page)
         self.assertIn(b"selected>America/Denver", page)
+
+    def test_legacy_server_time_requires_a_named_zone_for_daily_resync(self):
+        http = signed_in()
+        cfg = dict(self.cfg, timing="daily", resync_zone="localtime")
+        m.save(self.db, "config", cfg)
+        page = http.get("/settings").data
+        self.assertNotIn(b">localtime</option>", page)
+        self.assertNotIn(b">Factory</option>", page)
+        self.assertIn(b"Choose a time zone", page)
+        self.assertIn(b">America/Denver</option>", page)
+        # Editing an unrelated setting must preserve the existing schedule.
+        self.assertEqual(
+            m.section_settings(cfg, dict(channels="b"), "channels")["resync_zone"],
+            "localtime",
+        )
+        form = dict(
+            csrf=token(http), section="playback", timing="daily", resync_time="00:00"
+        )
+        for zone in ("localtime", ""):
+            self.assertEqual(
+                http.post("/manage", data=dict(form, resync_zone=zone)).status_code, 400
+            )
+        self.assertEqual(
+            http.post(
+                "/manage", data=dict(form, resync_zone="America/Denver")
+            ).status_code,
+            303,
+        )
+        self.assertEqual(m.settings(self.db)["resync_zone"], "America/Denver")
 
     def test_action_feedback(self):
         http = signed_in()

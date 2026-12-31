@@ -3,7 +3,6 @@ import threading
 import time
 from contextlib import closing
 from urllib.parse import urlencode
-from zoneinfo import available_timezones
 
 import requests
 from flask import abort, flash, redirect, render_template, request
@@ -256,6 +255,8 @@ def register(app):
                             400,
                             "Could not read the channel lineup. Reload Settings and try again."
                             if section == "channels"
+                            else "Check the schedule, resync time and time zone."
+                            if section == "playback"
                             else "Check the numeric limits, provider choices and ID mappings.",
                         )
                     with integrations.lock:
@@ -357,9 +358,7 @@ def register(app):
                 cfg=cfg,
                 options=manager.OPTIONS,
                 limits=manager.LIMITS,
-                zones=sorted(available_timezones())
-                if request.path == "/settings"
-                else [],
+                zones=manager.RESYNC_ZONES,
                 configured=integrations.configured,
                 mapping=json.dumps(cfg["mapping"], indent=2),
                 report=report,
