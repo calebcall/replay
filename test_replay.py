@@ -168,5 +168,35 @@ class TestReplay(unittest.TestCase):
         with self.assertRaises(ValueError):
             lineup.parse(tv, now, {"a"})
 
+    def test_pacific_channels_round_trip(self):
+        selected = {
+            "FXX.HD.(Pacific).us2",
+            "HBO.(Pacific).us2",
+            "Paramount+.with.Showtime.HD.(Pacific).us2",
+        }
+        unsafe = {"a/b", 'a"b', "a?b", "a#b", "a\nb", "a%2fb"}
+        tv = ET.Element("tv")
+        start = "20261230020000 +0000"
+        for key in selected | unsafe | {"Unselected"}:
+            channel = ET.SubElement(tv, "channel", id=key)
+            ET.SubElement(channel, "display-name").text = key
+            listing = ET.SubElement(
+                tv, "programme", channel=key, start=start, stop="20261230030000 +0000"
+            )
+            ET.SubElement(listing, "title").text = "Example"
+        schedule = lineup.parse(tv, lineup.stamp(start), selected | unsafe)
+        self.assertEqual(set(schedule), selected)
+        with patch.object(app, "snapshot", schedule):
+            http = app.app.test_client()
+            playlist = http.get("/channels.m3u").get_data(as_text=True)
+            guide = ET.fromstring(http.get("/guide.xml").data)
+            self.assertEqual({c.get("id") for c in guide.findall("channel")}, selected)
+            self.assertEqual(
+                {p.get("channel") for p in guide.findall("programme")}, selected
+            )
+            for key in selected:
+                self.assertIn(f'tvg-id="{key}"', playlist)
+                self.assertIn(f"/live/{key}.ts", playlist)
+
     def test_traversal(self):
         self.assertIsNone(lineup.local_file([{"file_path": "/media/../../etc/passwd"}]))

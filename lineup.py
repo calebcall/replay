@@ -73,7 +73,7 @@ def parse(root, now, channels, hours=48):
     schedule = {}
     for c in root.findall("channel"):
         key = c.get("id", "")
-        if re.fullmatch(r"[\w.:-]+", key) and (not channels or key in channels):
+        if re.fullmatch(r"[\w.:()+-]+", key) and (not channels or key in channels):
             icon = c.find("icon")
             logo = icon.get("src", "") if icon is not None else ""
             schedule[key] = dict(
