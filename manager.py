@@ -357,7 +357,8 @@ def reconcile(
             ).get("id")
             if not expected or expected == job["external"]:
                 episodes.append(dict(job, **file))
-        select_alternates(episodes)
+        bonuses = select_alternates(episodes) or ()
+        protected = [*protected, *bonuses]
     if pending_only:
         return
     playback_slots = [*slots, *protected]

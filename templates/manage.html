@@ -77,7 +77,7 @@ lookup.oninput=()=>{
 <div id="daily-sync" class="field-help" {{'hidden' if cfg.timing!='daily'}}>
 <label>Resync at<input type="time" name="resync_time" required value="{{cfg.resync_time}}"></label>
 <label>Time zone<select name="resync_zone">{% for zone in zones %}<option {{'selected' if zone==cfg.resync_zone}}>{{zone}}</option>{% endfor %}</select></label>
-<small>Shows may start early. Replay realigns at the first broadcast start at or after this local time. Movies and gaps also reset timing.</small>
+<small>Shows may start early. Replay realigns at the first broadcast start at or after this local time. Movies and missing listings no longer reset timing. Replay can reuse episodes with a two-hour buffer. Time left without a fitting episode stays off air.</small>
 </div></div></section>
 <script>document.getElementById('timing').onchange=function(){document.getElementById('daily-sync').hidden=this.value!=='daily'}</script>
 <section class="setting"><div><h2>Request limits</h2><p>Set requests per UTC day to <strong>0</strong> for no daily limit. The storage limit still applies.</p></div><div>

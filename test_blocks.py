@@ -130,3 +130,51 @@ class Blocks(unittest.TestCase):
         slots = self.build()
         self.assertEqual(slots[2], self.slots[1])
         self.assertEqual(slots[3]["start"], 3600)
+
+    def test_daily_marathon_all_episodes_reserved(self):
+        self.slots.pop()
+        for n in range(5, 49):
+            self.add("Example", n, 1320)
+        slots = self.build("daily")
+        self.assertEqual(sum(bool(s.get("bonus")) for s in slots), 17)
+        self.assertEqual(slots[-1]["end"], 86400)
+        self.assertLess(slots[-1]["end"] - slots[-1]["start"], 1320)
+        aired = {}
+        for s in slots[:-1]:
+            self.assertEqual(s["end"] - s["start"], 1320)
+            if s["path"] in aired:
+                self.assertGreaterEqual(s["start"] - aired[s["path"]], 7200)
+            aired[s["path"]] = s["end"]
+
+    def test_daily_missing_movie_gap_and_refresh(self):
+        Path(self.slots[1]["path"]).unlink()
+        self.slots[1].update(path=None, status="Unmatched")
+        self.slots[2].update(kind="movie", season=0, episode=0)
+        self.slots[3]["start"] += 120
+        old = self.build("daily")
+        self.assertEqual([s["start"] for s in old], [0, 1320, 2640, 3960, 5280])
+        self.assertEqual(old[1]["kind"], "movie")
+        new = self.build("daily", previous={"a": {"slots": old}}, now=1600)
+        self.assertEqual(new, old[1:])
+
+    def test_daily_managed_bonus_and_new_import_during_idle(self):
+        p = Path(self.add("Example", 8, 1320, False))
+        st = p.stat()
+        item = dict(
+            path=str(p),
+            title="Example",
+            external=1,
+            season=1,
+            episode=8,
+            size=st.st_size,
+            identity=f"{st.st_dev}:{st.st_ino}:{st.st_mtime_ns}",
+        )
+        cfg = dict(manager.DEFAULT, timing="daily")
+        old = blocks.schedule(self.source, None, cfg, {}, 0, [item])
+        self.assertEqual(old["a"]["slots"][3]["episode"], 8)
+        self.assertTrue(old["a"]["slots"][3]["bonus"])
+        missing = dict(self.slots[0], path=None)
+        idle = blocks.schedule({"a": {"slots": [missing]}}, None, cfg, {}, 0)
+        new = blocks.schedule({"a": {"slots": self.slots[:1]}}, None, cfg, idle, 100)
+        self.assertEqual(new["a"]["slots"][0]["start"], 100)
+        self.assertEqual(new["a"]["slots"][0]["episode"], 1)

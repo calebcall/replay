@@ -7,7 +7,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import broadcast
-from library import normalize, playback
+from library import add_managed_episodes, normalize, playback
 
 
 def series(slot):
@@ -41,7 +41,11 @@ def groups(slots, daily, zone, clock):
                 else key != series(prev)
             )
         if group and (
-            not key or not series(prev) or split or slot["start"] != prev["end"]
+            split
+            or (
+                not daily
+                and (not key or not series(prev) or slot["start"] != prev["end"])
+            )
         ):
             yield group
             group = []
@@ -65,13 +69,105 @@ def idle(start, end):
     )
 
 
-def candidates(library):
+def candidates(library, managed):
     pool = defaultdict(list)
     if library:
         for (name, season, episode), paths in sorted(library.files.items()):
             if season and episode and len(paths) == 1 and len(library.shows[name]) == 1:
                 pool[name].append((season, episode, str(paths[0])))
+    extra = defaultdict(list)
+    add_managed_episodes(extra, managed)
+    for name, episodes in extra.items():
+        known = {(s, e) for s, e, _ in pool[name]}
+        pool[name].extend(
+            (e["season"], e["episode"], e["path"])
+            for e in episodes
+            if (e["season"], e["episode"]) not in known
+        )
     return pool
+
+
+def daily_pack(
+    group, pool, reserved, length, cursor, recent, boundary, bonus_length, following
+):
+    """Spend earned time without displacing later playable listings."""
+    lengths = [length(playback(s)["path"]) if playback(s)["path"] else 0 for s in group]
+    remaining = sum(lengths)
+    shows = {}
+    upcoming = defaultdict(list)
+    offset = 0
+    for slot, seconds in zip(group, lengths):
+        if seconds:
+            upcoming[playback(slot)["path"]].append(offset)
+            offset += seconds
+    for index, (slot, seconds) in enumerate(zip(group, lengths)):
+        remaining -= seconds
+        play = playback(slot)
+        if seconds:
+            upcoming[play["path"]].pop(0)
+        if seconds and cursor + seconds <= boundary:
+            cursor += seconds
+            recent[play["path"]] = cursor
+            yield dict(slot, start=cursor - seconds, end=cursor, source_end=slot["end"])
+        if series(slot):
+            name = normalize(play["title"])
+            shows.pop(name, None)
+            shows[name] = play
+        earned = boundary if index == len(group) - 1 else group[index + 1]["start"]
+        limit = min(earned, boundary - remaining)
+        while cursor < limit:
+            # Prefer fresh episodes, then permit reruns away from nearby airings.
+            options = []
+            for priority, (name, show) in enumerate(reversed(shows.items())):
+                for season, episode, path in pool.get(name, ()):
+                    last = recent.get(path, -float("inf"))
+                    if path in following and boundary - limit < 7200:
+                        continue
+                    if (
+                        upcoming[path]
+                        and upcoming[path][0] - (offset - remaining) < 7200
+                    ):
+                        continue
+                    if cursor - last < 7200:
+                        continue
+                    options.append(
+                        (
+                            path in reserved,
+                            priority,
+                            last,
+                            season != show["season"],
+                            (season, episode) <= (show["season"], show["episode"]),
+                            season,
+                            episode,
+                            path,
+                            show["title"],
+                        )
+                    )
+            for *_, season, episode, path, title in sorted(options)[:16]:
+                duration = bonus_length(path)
+                if not duration or cursor + duration > limit:
+                    continue
+                reserved.add(path)
+                cursor += duration
+                recent[path] = cursor
+                yield dict(
+                    start=cursor - duration,
+                    end=cursor,
+                    title=title,
+                    kind="series",
+                    season=season,
+                    episode=episode,
+                    year=0,
+                    path=path,
+                    status="Bonus episode",
+                    bonus=True,
+                    source_end=slot["end"],
+                )
+                break
+            else:
+                break
+    if cursor < boundary:
+        yield idle(cursor, boundary)
 
 
 def pack(group, pool, reserved, length, bonus, cursor):
@@ -145,11 +241,11 @@ def pack(group, pool, reserved, length, bonus, cursor):
         yield idle(cursor, boundary)
 
 
-def schedule(source, library, cfg, previous, now):
+def schedule(source, library, cfg, previous, now, managed=()):
     mode = cfg["timing"]
     zone = ZoneInfo(cfg["resync_zone"])
     clock = tuple(map(int, cfg["resync_time"].split(":")))
-    pool = candidates(library) if mode in ("bonus", "daily") else {}
+    pool = candidates(library, managed) if mode in ("bonus", "daily") else {}
     durations = {}
 
     def length(path):
@@ -160,6 +256,18 @@ def schedule(source, library, cfg, previous, now):
             )
         return durations[path]
 
+    checked = set()
+
+    def bonus_length(path):
+        if path not in checked:
+            try:
+                if Path(path).resolve(strict=True) != Path(path):
+                    return 0
+            except (OSError, RuntimeError):
+                return 0
+            checked.add(path)
+        return length(path)
+
     result = {}
     for key, channel in source.items():
         out = []
@@ -167,12 +275,27 @@ def schedule(source, library, cfg, previous, now):
         # Retain the active file and any bonuses earned by its source slot.
         # Resume at the next unplayed source slot even after an early transition.
         old = previous.get(key, {}).get("slots", [])
+        recent = {
+            p: end
+            for p, end in previous.get(key, {}).get("recent", {}).items()
+            if end > now - 7200
+        }
+        for s in old:
+            if s["start"] <= now and playback(s)["path"]:
+                recent[playback(s)["path"]] = s["end"]
+        if mode == "daily":
+            result[key]["recent"] = recent.copy()
         current = next((s for s in old if s["start"] <= now < s["end"]), None)
         cutoff = (
             current.get("source_end", current.get("block_end", 0)) if current else 0
         )
         carry = 0
-        if cutoff:
+        if mode == "daily" and current and current.get("idle"):
+            # Newly imported media can replace idle time without replaying
+            # source slots already consumed ahead of network time.
+            cutoff = current.get("consumed", 0)
+            carry = now
+        elif cutoff:
             out.extend(
                 s
                 for s in old
@@ -183,7 +306,21 @@ def schedule(source, library, cfg, previous, now):
                 if carry < cutoff:
                     out.append(dict(idle(carry, cutoff), block_end=cutoff, timing=mode))
                 carry = 0
-        slots = [s for s in channel["slots"] if s["start"] >= cutoff]
+        for s in out:
+            if playback(s)["path"]:
+                recent[playback(s)["path"]] = s["end"]
+        slots = [
+            s
+            for s in channel["slots"]
+            if s["start"] >= cutoff and (not carry or out or s["end"] > carry)
+        ]
+        if (
+            carry
+            and not out
+            and (not slots or slots[0]["start"] >= current["block_end"])
+        ):
+            out.append(dict(current, start=now))
+            carry = 0
         reserved = {playback(s)["path"] for s in slots + out}
         reserved.update(playback(s)["path"] for s in old if s["start"] <= now)
         if out and carry and not slots and carry < cutoff:
@@ -193,19 +330,54 @@ def schedule(source, library, cfg, previous, now):
             if mode != "fixed"
             else ([s] for s in slots)
         )
-        for group in blocks:
+        blocks = list(blocks)
+        for i, group in enumerate(blocks):
             first = group[0]
             start = first["start"]
             if carry:
-                if (
+                if (mode == "daily" and start < current["block_end"]) or (
                     start == cutoff
                     and series(first)
-                    and (mode == "daily" or series(first) == series(current))
+                    and series(first) == series(current)
+                    and mode != "daily"
                 ):
                     start = carry
                 elif carry < cutoff:
                     out.append(dict(idle(carry, cutoff), block_end=cutoff, timing=mode))
                 carry = 0
+            if mode == "daily":
+                boundary = (
+                    blocks[i + 1][0]["start"]
+                    if i + 1 < len(blocks)
+                    else group[-1]["end"]
+                )
+                following = set()
+                if i + 1 < len(blocks):
+                    elapsed = 0
+                    for next_slot in blocks[i + 1]:
+                        path = playback(next_slot)["path"]
+                        if path:
+                            following.add(path)
+                            elapsed += length(path)
+                        if elapsed >= 7200:
+                            break
+                for s in daily_pack(
+                    group,
+                    pool,
+                    reserved,
+                    length,
+                    start,
+                    recent,
+                    boundary,
+                    bonus_length,
+                    following,
+                ):
+                    if s.get("idle"):
+                        s["consumed"] = (
+                            out[-1].get("source_end", cutoff) if out else cutoff
+                        )
+                    out.append(dict(s, block_end=boundary, timing=mode))
+                continue
             if not playback(first)["path"]:
                 out.extend(dict(s) for s in group)
                 continue

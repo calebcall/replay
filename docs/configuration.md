@@ -35,7 +35,7 @@ Select channels in Settings. Configure the XMLTV URL and refresh interval in Pro
 Choose a schedule under **Settings → Playback timing**. The stream, Replay guide and XMLTV export use the same timeline. Requests and retention still follow the source listings.
 
 - **Bonus episodes** (default) plays consecutive episodes back to back. After each airing, Replay checks the saved time against up to eight nearby local episodes of that series, preferring the same season and excluding scheduled files. It reserves time for the remaining programmes and starts the next show on schedule.
-- **Daily resync** carries unused time across series changes. Pick a local time and time zone (initially midnight UTC). Replay realigns at the first broadcast start at or after that time. Movies, missing programming and gaps also end a block.
+- **Daily resync** carries unused time across series changes. Pick a local time and time zone (initially midnight UTC). Replay realigns at the first broadcast start at or after that time. Movies play in sequence. Missing listings and guide gaps contribute time for bonuses. Replay prefers unused episodes from series already played that day on the channel, including verified Sonarr imports. It can reuse scheduled episodes with a two-hour buffer around other plays. If no full episode fits, the remaining time stays off air before resync. A channel without playable series may still have long gaps.
 - **Back to back** keeps the show boundaries and skips bonus episodes.
 - **Original broadcast starts** keeps each programme at its listed start.
 

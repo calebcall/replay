@@ -154,6 +154,24 @@ class SharedCleanup(TestCase):
             end=self.now + 13000,
         )
 
+    def test_bonus_selected_before_cleanup_is_protected(self):
+        self.setup_job()
+        self.scan(5000)
+        connections.current["AUTO_CLEANUP"] = "verified"
+        manager.reconcile(
+            self.db,
+            [],
+            self.cfg,
+            self.now + 9000,
+            True,
+            select_alternates=lambda imports: [
+                dict(path=imports[0]["path"], end=self.now + 14000, bonus=True)
+            ],
+        )
+        self.assertEqual(self.job()["reason"], "Scheduled")
+        self.assertEqual(self.job()["last_end"], self.now + 14000)
+        self.assertFalse(self.deletes)
+
     def test_managed_substitute_protected_before_cleanup(self):
         self.setup_job()
         self.scan(5000)

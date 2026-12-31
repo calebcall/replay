@@ -100,30 +100,6 @@ def refresh():
             managed = {}
             pool = catalog_pool.load(result, rules) if files else ()
 
-            def select_alternates(imports):
-                managed.update((item["id"], item) for item in imports)
-                schedule_alternates(
-                    result,
-                    silo,
-                    rules,
-                    snapshot,
-                    int(time.time()),
-                    pool,
-                    managed.values(),
-                )
-
-            selector = select_alternates if files else None
-            with closing(manager.connect()) as db:
-                proposals = manager.run(
-                    db,
-                    result,
-                    cfg,
-                    now,
-                    not failures,
-                    defer_requests=True,
-                    previous=snapshot,
-                    select_alternates=selector,
-                )
             active_hours = cfg["hours"]
             with closing(manager.connect()) as db:
                 filler.apply(result, filler.settings(db))
@@ -134,7 +110,41 @@ def refresh():
                 and all(Path("/media", d).is_dir() for d in ("Movies", "TVShows"))
             ):
                 library = Library(Path("/media"), slots)
-            timeline = blocks.schedule(result, library, cfg, snapshot, int(time.time()))
+            timeline = None
+
+            def select_alternates(imports):
+                nonlocal timeline
+                managed.update((item["id"], item) for item in imports)
+                if files:
+                    schedule_alternates(
+                        result,
+                        silo,
+                        rules,
+                        snapshot,
+                        int(time.time()),
+                        pool,
+                        managed.values(),
+                    )
+                timeline = blocks.schedule(
+                    result, library, cfg, snapshot, int(time.time()), managed.values()
+                )
+                return [
+                    s for ch in timeline.values() for s in ch["slots"] if s.get("bonus")
+                ]
+
+            with closing(manager.connect()) as db:
+                proposals = manager.run(
+                    db,
+                    result,
+                    cfg,
+                    now,
+                    not failures,
+                    defer_requests=True,
+                    previous=snapshot,
+                    select_alternates=select_alternates,
+                )
+            if timeline is None:
+                continue
             snapshot, updated, problem = timeline, int(time.time()), ""
             if proposals:
                 try:
@@ -167,15 +177,10 @@ def refresh():
             if snapshot and not problem:
                 try:
                     with closing(manager.connect()) as db:
-                        before = [s["path"] for s in slots]
-                        count = len(managed)
-                        manager.poll_imports(db, result, int(time.time()), selector)
-                        if len(managed) != count or before != [
-                            s["path"] for s in slots
-                        ]:
-                            snapshot = blocks.schedule(
-                                result, library, cfg, snapshot, int(time.time())
-                            )
+                        manager.poll_imports(
+                            db, result, int(time.time()), select_alternates
+                        )
+                        snapshot = timeline
                 except Exception:
                     logging.error("Unable to check pending imports")
         controls.wake.clear()
