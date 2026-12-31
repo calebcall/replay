@@ -151,6 +151,12 @@ class FillIn:
         if not buckets:
             return ()
 
+        # If every file has the same runtime, rotating titles one at a time
+        # fills exactly as much space as projecting a pair.
+        if len(buckets) == 1:
+            entries = next(iter(buckets.values()))
+            return (min(entries, key=lambda entry: entry[0])[1],)
+
         # Only two distinct files per duration are needed, even for equal halves.
         times = sorted(buckets)
         best = None
@@ -392,8 +398,30 @@ def pack(group, pool, reserved, length, bonus, cursor, warm, recent=None, fill=N
     boundary = group[-1]["end"]
     if recent is None:
         recent = {}
+
+    def gap(at, stop, *, skipped=False):
+        if bonus and fill:
+            for item, duration in fill.tail(at, stop, recent, length, warm):
+                reserved.add(item["path"])
+                at += duration
+                recent[item["path"]] = at
+                yield dict(
+                    {
+                        k: item[k]
+                        for k in ("title", "kind", "season", "episode", "year", "path")
+                    },
+                    start=at - duration,
+                    end=at,
+                    status="Fill-in",
+                    bonus=True,
+                    fill=True,
+                    source_end=stop,
+                )
+        if at < stop:
+            yield dict(idle(at, stop), source_end=stop) if skipped else idle(at, stop)
+
     # Reserve enough time for all later scheduled files, including longer cuts.
-    lengths = [length(playback(s)["path"]) for s in group]
+    lengths = [length(playback(s)["path"]) if playback(s)["path"] else 0 for s in group]
     remaining = sum(lengths)
     for slot, seconds in zip(group, lengths):
         remaining -= seconds
@@ -401,7 +429,7 @@ def pack(group, pool, reserved, length, bonus, cursor, warm, recent=None, fill=N
             # A bad file or an oversized cut must never start and then get cut off.
             stop = max(cursor, slot["end"])
             if stop > cursor:
-                yield dict(idle(cursor, stop), source_end=stop)
+                yield from gap(cursor, stop, skipped=True)
             cursor = stop
             continue
         yield dict(slot, start=cursor, end=cursor + seconds, source_end=slot["end"])
@@ -457,25 +485,7 @@ def pack(group, pool, reserved, length, bonus, cursor, warm, recent=None, fill=N
                 room -= seconds
                 if room <= 0:
                     break
-    if bonus and fill:
-        for item, duration in fill.tail(cursor, boundary, recent, length, warm):
-            reserved.add(item["path"])
-            cursor += duration
-            recent[item["path"]] = cursor
-            yield dict(
-                {
-                    k: item[k]
-                    for k in ("title", "kind", "season", "episode", "year", "path")
-                },
-                start=cursor - duration,
-                end=cursor,
-                status="Fill-in",
-                bonus=True,
-                fill=True,
-                source_end=boundary,
-            )
-    if cursor < boundary:
-        yield idle(cursor, boundary)
+    yield from gap(cursor, boundary)
 
 
 def schedule(source, library, cfg, previous, now, managed=(), catalog=(), rules=None):
@@ -643,44 +653,24 @@ def schedule(source, library, cfg, previous, now, managed=(), catalog=(), rules=
                         )
                     out.append(dict(s, block_end=boundary, timing=mode))
                 continue
-            if not playback(first)["path"]:
-                end = group[-1]["end"]
-                filled = []
-                if fill:
-                    filled = list(
-                        daily_pack(
-                            group,
-                            {},
-                            reserved,
-                            length,
-                            start,
-                            recent,
-                            end,
-                            bonus_length,
-                            set(),
-                            warm,
-                            fill,
-                        )
-                    )
-                if any(s.get("fill") for s in filled):
-                    # Keep the gap's end so a refresh retains the whole block.
-                    out.extend(
-                        dict(s, block_end=end, source_end=end, timing=mode)
-                        for s in filled
-                    )
-                else:
-                    out.extend(dict(s) for s in group)
-                continue
-            for s in pack(
-                group,
-                pool,
-                reserved,
-                length,
-                mode in ("bonus", "daily"),
-                start,
-                warm,
-                recent,
-                fill,
-            ):
-                out.append(dict(s, block_end=group[-1]["end"], timing=mode))
+            packed = list(
+                pack(
+                    group,
+                    pool,
+                    reserved,
+                    length,
+                    mode == "bonus",
+                    start,
+                    warm,
+                    recent,
+                    fill,
+                )
+            )
+            if not playback(first)["path"] and not any(s.get("fill") for s in packed):
+                # Preserve the original missing listing for the guide and manual requests.
+                out.extend(dict(s) for s in group)
+            else:
+                out.extend(
+                    dict(s, block_end=group[-1]["end"], timing=mode) for s in packed
+                )
     return result

@@ -462,3 +462,20 @@ class Blocks(unittest.TestCase):
         catalog[0]["measured"] = 2399
         self.files[catalog[0]["path"]] = 2400
         self.assertCountEqual(chosen(), [c["path"] for c in catalog[1:]])
+
+    def test_oversized_movie_replaced_without_delaying_next_program(self):
+        self.movie(0)
+        self.slots[0]["end"] = 1800
+        self.slots.append(dict(self.slots[0], start=1800, end=7200))
+        catalog = self.fill_catalog(1, 1)
+        built = self.fill("bonus", catalog)
+        slots = built["a"]["slots"]
+        self.assertEqual(
+            [(s["start"], s["end"]) for s in slots],
+            [(0, 1260), (1260, 1800), (1800, 7200)],
+        )
+        self.assertTrue(slots[0]["fill"])
+        self.assertTrue(slots[1]["idle"])
+        self.assertEqual(slots[2]["title"], "Feature")
+        self.assertEqual(self.fill("bonus", catalog, built, 60)["a"]["slots"], slots)
+        self.assertEqual(self.slots[0]["title"], "Feature")
