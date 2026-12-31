@@ -97,15 +97,22 @@ def refresh():
                         raise
                     s["status"] = f"Silo {e.response.status_code}"
                     failures += 1
-            if files:
+            managed = {}
+            pool = catalog_pool.load(result, rules) if files else ()
+
+            def select_alternates(imports):
+                managed.update((item["id"], item) for item in imports)
                 schedule_alternates(
                     result,
                     silo,
                     rules,
                     snapshot,
-                    now,
-                    catalog_pool.load(result, rules),
+                    int(time.time()),
+                    pool,
+                    managed.values(),
                 )
+
+            selector = select_alternates if files else None
             with closing(manager.connect()) as db:
                 proposals = manager.run(
                     db,
@@ -115,6 +122,7 @@ def refresh():
                     not failures,
                     defer_requests=True,
                     previous=snapshot,
+                    select_alternates=selector,
                 )
             active_hours = cfg["hours"]
             with closing(manager.connect()) as db:
@@ -160,8 +168,11 @@ def refresh():
                 try:
                     with closing(manager.connect()) as db:
                         before = [s["path"] for s in slots]
-                        manager.poll_imports(db, result, int(time.time()))
-                        if before != [s["path"] for s in slots]:
+                        count = len(managed)
+                        manager.poll_imports(db, result, int(time.time()), selector)
+                        if len(managed) != count or before != [
+                            s["path"] for s in slots
+                        ]:
                             snapshot = blocks.schedule(
                                 result, library, cfg, snapshot, int(time.time())
                             )

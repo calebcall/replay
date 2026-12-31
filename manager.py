@@ -272,8 +272,9 @@ def sync_seerr(db):
                 break
 
 
-def reconcile(db, slots, cfg, now, healthy, pending_only=False, protected=()):
-    playback_slots = [*slots, *protected]
+def resolve_imports(db, slots, now, pending_only):
+    """Verify exact matches once, including imports with no upcoming airing."""
+    verified = []
     for row in db.execute(
         "SELECT * FROM jobs WHERE provider!='seerr' AND state IN ('Pending','Failed','Managed')"
     ).fetchall():
@@ -292,16 +293,85 @@ def reconcile(db, slots, cfg, now, healthy, pending_only=False, protected=()):
                     or (s["season"] == job["season"] and s["episode"] == job["episode"])
                 )
             ]
+            last = max([job["last_end"]] + [s["end"] for s in relevant])
+            if last != job["last_end"]:
+                update_job(db, jid, last_end=last)
+            f = providers.inspect_file(job, db)
+            if not f:
+                update_job(db, jid, reason="Waiting for file", candidate=0)
+                continue
+            fields = {k: f[k] for k in ("path", "size", "identity", "file_id")}
+            if job["state"] in ("Pending", "Failed"):
+                update_job(
+                    db,
+                    jid,
+                    state="Managed",
+                    last_end=max(now, last),
+                    reason="Imported",
+                    **fields,
+                )
+            elif any(job[k] != v for k, v in fields.items()):
+                update_job(db, jid, state="Review", reason="File changed", candidate=0)
+                continue
+            for s in relevant:
+                if (
+                    label(s) == job["label"]
+                    and not s["path"]
+                    and s["kind"] == job["kind"]
+                ):
+                    s.update(path=f["path"], status="Managed")
+                    s.pop("alternate", None)
+            verified.append((job, f, relevant))
+        except providers.DownloadFailed as exc:
+            update_job(db, jid, state="Failed", reason=str(exc), candidate=0)
+        except providers.Hold as exc:
+            changes = {}
+            if job["state"] == "Failed" and isinstance(exc, providers.ActiveDownload):
+                changes["state"] = "Pending"
+            update_job(db, jid, reason=str(exc), candidate=0, **changes)
+        except Exception:
+            update_job(db, jid, reason="Check provider", candidate=0)
+    return verified
+
+
+def reconcile(
+    db,
+    slots,
+    cfg,
+    now,
+    healthy,
+    pending_only=False,
+    protected=(),
+    select_alternates=None,
+):
+    verified = resolve_imports(db, slots, now, pending_only)
+    # Select before checking retention so even an otherwise expired file is
+    # protected if the new guide uses it as a substitute.
+    if select_alternates and (verified or not pending_only):
+        episodes = []
+        for job, file, _ in verified:
+            if job["provider"] != "sonarr":
+                continue
+            expected = cfg["mapping"].get(job["label"], {}).get("tvdb") or (
+                title_lookup.selected(db, job) or {}
+            ).get("id")
+            if not expected or expected == job["external"]:
+                episodes.append(dict(job, **file))
+        select_alternates(episodes)
+    if pending_only:
+        return
+    playback_slots = [*slots, *protected]
+    for job, f, relevant in verified:
+        jid = job["id"]
+        try:
             uses = [
                 s
                 for s in playback_slots
-                if job["path"]
-                and job["path"]
-                in (s.get("path"), (s.get("alternate") or {}).get("path"))
+                if f["path"] in (s.get("path"), (s.get("alternate") or {}).get("path"))
             ]
             last = job["last_end"]
             skip_grace = False
-            if healthy and not pending_only:
+            if healthy:
                 removal = db.execute(
                     "SELECT * FROM channel_removals WHERE job=?", (jid,)
                 ).fetchone()
@@ -327,33 +397,9 @@ def reconcile(db, slots, cfg, now, healthy, pending_only=False, protected=()):
                     if not skip_grace:
                         db.execute("DELETE FROM channel_removals WHERE job=?", (jid,))
             last = max([last] + [s["end"] for s in relevant + uses])
+            if job["state"] != "Managed":
+                last = max(now, last)
             update_job(db, jid, last_end=last)
-            f = providers.inspect_file(job, db)
-            if not f:
-                update_job(db, jid, reason="Waiting for file", candidate=0)
-                continue
-            fields = {k: f[k] for k in ("path", "size", "identity", "file_id")}
-            if job["state"] in ("Pending", "Failed"):
-                update_job(
-                    db,
-                    jid,
-                    state="Managed",
-                    last_end=max(now, last),
-                    reason="Imported",
-                    **fields,
-                )
-            elif any(job[k] != v for k, v in fields.items()):
-                update_job(db, jid, state="Review", reason="File changed", candidate=0)
-                continue
-            for s in relevant:
-                if (
-                    label(s) == job["label"]
-                    and not s["path"]
-                    and s["kind"] == job["kind"]
-                ):
-                    s.update(path=f["path"], status="Managed")
-            if pending_only:
-                continue
             once = db.execute(
                 "SELECT once_only FROM searches WHERE job=?", (jid,)
             ).fetchone()
@@ -427,18 +473,23 @@ def reconcile(db, slots, cfg, now, healthy, pending_only=False, protected=()):
                 size=0,
                 path=None,
             )
-        except providers.DownloadFailed as exc:
-            update_job(db, jid, state="Failed", reason=str(exc), candidate=0)
         except providers.Hold as exc:
-            changes = {}
-            if job["state"] == "Failed" and isinstance(exc, providers.ActiveDownload):
-                changes["state"] = "Pending"
-            update_job(db, jid, reason=str(exc), candidate=0, **changes)
+            update_job(db, jid, reason=str(exc), candidate=0)
         except Exception:
             update_job(db, jid, reason="Check provider", candidate=0)
 
 
-def run(db, result, cfg, now, valid=True, *, defer_requests=False, previous=None):
+def run(
+    db,
+    result,
+    cfg,
+    now,
+    valid=True,
+    *,
+    defer_requests=False,
+    previous=None,
+    select_alternates=None,
+):
     slots = [s for ch in result.values() for s in ch["slots"]]
     healthy = valid and complete(result, cfg, now)
     # An unsuccessful scan invalidates any earlier removal confirmation.
@@ -464,7 +515,15 @@ def run(db, result, cfg, now, valid=True, *, defer_requests=False, previous=None
     record_channels(db, {key: prior[key] for key in cfg["channels"] if key in prior})
     record_channels(db, {key: ch["slots"] for key, ch in result.items()})
     db.commit()
-    reconcile(db, slots, cfg, now, healthy, protected=protected)
+    reconcile(
+        db,
+        slots,
+        cfg,
+        now,
+        healthy,
+        protected=protected,
+        select_alternates=select_alternates,
+    )
     if connections.stale() or settings(db) != cfg:
         return
     save(
@@ -717,7 +776,7 @@ def submit_proposals(db, cfg, now, proposals, *, automatic=False):
             break
 
 
-def poll_imports(db, lineup, now):
+def poll_imports(db, lineup, now, select_alternates=None):
     """Check new imports without another EPG fetch, search or cleanup pass."""
     sync_seerr(db)
     if not db.execute(
@@ -727,7 +786,15 @@ def poll_imports(db, lineup, now):
         return
     slots = [s for ch in lineup.values() for s in ch["slots"]]
     cfg = settings(db)
-    reconcile(db, slots, cfg, now, False, pending_only=True)
+    reconcile(
+        db,
+        slots,
+        cfg,
+        now,
+        False,
+        pending_only=True,
+        select_alternates=select_alternates,
+    )
     report = load(db, "report", {})
     if report:
         report["proposals"] = plan([s for s in slots if s["end"] > now], cfg)

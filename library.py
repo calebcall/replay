@@ -143,7 +143,7 @@ def coverage(lineup, now, hours=48):
 
 
 def schedule_alternates(
-    lineup, library, rules, previous_lineup=None, now=0, catalog=()
+    lineup, library, rules, previous_lineup=None, now=0, catalog=(), managed=()
 ):
     """Attach playback-only alternatives. Never change the acquisition input."""
     durations = {}
@@ -181,6 +181,36 @@ def schedule_alternates(
             episodes[name].append(
                 dict(path=str(path), season=season, episode=episode, year=0)
             )
+    # Managed folders carry opaque IDs. Use the verified Sonarr identity,
+    # keeping separate series with conflicting TVDB IDs out of the pool.
+    by_title = defaultdict(list)
+    for item in managed:
+        by_title[normalize(item["title"])].append(item)
+    for title, items in by_title.items():
+        if title not in wanted or len({item["external"] for item in items}) != 1:
+            continue
+        pool = episodes[title]
+        known = {(e["season"], e["episode"]) for e in pool}
+        for item in sorted(items, key=lambda i: (i["season"], i["episode"])):
+            key = item["season"], item["episode"]
+            path = Path(item["path"])
+            if key in known or not all(key) or path.suffix.lower() not in VIDEO:
+                continue
+            try:
+                stat = path.stat()
+                if (
+                    path.resolve() != path
+                    or not path.is_file()
+                    or not os.access(path, os.R_OK)
+                    or stat.st_size != item["size"]
+                    or f"{stat.st_dev}:{stat.st_ino}:{stat.st_mtime_ns}"
+                    != item["identity"]
+                ):
+                    continue
+            except (OSError, RuntimeError):
+                continue
+            pool.append(dict(path=str(path), season=key[0], episode=key[1], year=0))
+            known.add(key)
     for key, ch in lineup.items():
         mode = rules.get(key, "series")
         if mode == "off":
@@ -212,7 +242,9 @@ def schedule_alternates(
             candidates = []
             if s["kind"] == "series":
                 candidates = [
-                    dict(e, title=s["title"]) for e in episodes[normalize(s["title"])]
+                    dict(e, title=s["title"])
+                    for e in episodes[normalize(s["title"])]
+                    if (e["season"], e["episode"]) != (s["season"], s["episode"])
                 ]
             if mode == "smart":
                 if s["title"].lower().startswith("live:"):

@@ -4,10 +4,12 @@ import tempfile
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
 import connections
+import library
 import manager
 import providers
 
@@ -141,6 +143,87 @@ class SharedCleanup(TestCase):
 
     def scan(self, t, slots=None, healthy=True):
         manager.reconcile(self.db, slots or [], self.cfg, self.now + t, healthy)
+
+    def missing_slot(self):
+        return dict(
+            self.slot,
+            episode=3,
+            path=None,
+            status="No file match",
+            start=self.now + 9000,
+            end=self.now + 13000,
+        )
+
+    def test_managed_substitute_protected_before_cleanup(self):
+        self.setup_job()
+        self.scan(5000)
+        connections.current["AUTO_CLEANUP"] = "verified"
+        slot = self.missing_slot()
+        lineup = {"a": {"slots": [slot]}}
+        self.cfg.update(hours=1)
+        manager.save(self.db, "config", self.cfg)
+        proposals = manager.run(
+            self.db,
+            lineup,
+            self.cfg,
+            self.now + 9000,
+            defer_requests=True,
+            select_alternates=lambda imports: library.schedule_alternates(
+                lineup, SimpleNamespace(files={}), {}, managed=imports
+            ),
+        )
+        self.assertEqual(library.playback(slot)["path"], str(self.path))
+        self.assertEqual(library.playback(slot)["episode"], 2)
+        self.assertIsNone(slot["path"])
+        self.assertEqual([p["episode"] for p in proposals], [3])
+        self.assertEqual(self.job()["reason"], "Scheduled")
+        self.assertEqual(self.job()["last_end"], slot["end"])
+        self.assertFalse(self.job()["candidate"])
+        self.assertFalse(self.deletes)
+
+    def test_managed_substitute_import_poll_and_exact_priority(self):
+        self.setup_job()
+        manager.update_job(self.db, 1, state="Pending", path=None)
+        slot = self.missing_slot()
+        exact = dict(slot, episode=2, alternate={"path": "old"})
+        lineup = {"a": {"slots": [slot, exact]}}
+        manager.poll_imports(
+            self.db,
+            lineup,
+            self.now + 120,
+            lambda imports: library.schedule_alternates(
+                lineup, SimpleNamespace(files={}), {}, managed=imports
+            ),
+        )
+        self.assertEqual(slot["alternate"]["path"], str(self.path))
+        self.assertEqual(exact["path"], str(self.path))
+        self.assertNotIn("alternate", exact)
+
+    def test_managed_substitute_exclusions(self):
+        self.setup_job()
+        slot = self.missing_slot()
+        job = dict(self.job())
+
+        def select(imports, mode="series"):
+            library.schedule_alternates(
+                {"a": {"slots": [slot]}},
+                SimpleNamespace(files={}),
+                {"a": mode},
+                managed=imports,
+            )
+            self.assertNotIn("alternate", slot)
+
+        select([job], "off")
+        select([job, dict(job, external=42)])
+        select([dict(job, title="Another")])
+        select([dict(job, identity="changed")])
+        select([dict(job, path=str(self.path.with_suffix(".iso")))])
+        self.cfg["mapping"] = {"series:Sample": {"tvdb": 123}}
+        manager.reconcile(
+            self.db, [slot], self.cfg, self.now + 500, True, select_alternates=select
+        )
+        self.path.unlink()
+        select([job])
 
     def test_episode_pins_fallback_and_confirmation(self):
         self.setup_job()
