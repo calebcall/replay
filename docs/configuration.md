@@ -44,9 +44,9 @@ Replay also saves measured file lengths and reads a file again only after its si
 
 Choose a schedule under **Settings → Playback**. The stream, Replay guide and XMLTV export use the same timeline. Requests and retention still follow the source listings.
 
-- **Bonus episodes** (default) plays consecutive episodes back to back. After each airing, Replay checks the saved time against up to eight nearby local episodes of that series, preferring the same season and excluding scheduled files. It reserves time for the remaining programs and starts the next show on schedule.
+- **Bonus episodes** (default) plays consecutive episodes of the same scheduled show back to back, even when substitutes come from different series. After each airing, Replay checks the saved time against up to eight nearby local episodes of that series, preferring the same season and excluding scheduled files. On Smart channels, similar library programs fill remaining series-block tails longer than 15 minutes. It reserves time for the remaining programs and starts the next scheduled show on time.
 - **Daily resync** carries unused time across series changes. Pick a local time and time zone (initially midnight UTC). Replay realigns at the first broadcast start at or after that time. Movies play in sequence. Missing listings and guide gaps contribute time for bonuses. Replay prefers unused episodes from series already played that day on the channel, including verified Sonarr imports. It can reuse scheduled episodes with a two-hour buffer around other plays. If no full episode fits, the remaining time stays off air before resync. On Smart channels, similar library programs fill the gaps that remain.
-- **Back to back** keeps the show boundaries and skips bonus episodes.
+- **Back to back** keeps the original show boundaries and skips bonus episodes.
 - **Original broadcast starts** keeps each program at its listed start.
 
 Four 22-minute episodes in two hours can fit a fifth episode and leave ten minutes off air. Replay never requests bonus files or inserts ads. Block tails stay off air even when station clips are configured. Refreshing the guide keeps an active episode in place. Restarting the service rebuilds timing from the remaining listings.

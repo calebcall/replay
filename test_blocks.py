@@ -258,3 +258,138 @@ class Blocks(unittest.TestCase):
         new = blocks.schedule({"a": {"slots": self.slots[:1]}}, None, cfg, idle, 100)
         self.assertEqual(new["a"]["slots"][0]["start"], 100)
         self.assertEqual(new["a"]["slots"][0]["episode"], 1)
+
+    def test_resync_follows_original_show_across_different_substitutes(self):
+        alts = [
+            dict(
+                title=f"Alt {i}",
+                season=1,
+                episode=1,
+                year=2020,
+                path=self.add(f"Alt {i}", 1, 1320, False),
+            )
+            for i in range(4)
+        ]
+        # Four slots of the same original show with four different substitutes,
+        # followed by a new original show that happens to use the same substitute.
+        for s, alt in zip(self.slots[:4], alts):
+            s.update(
+                title="Original",
+                path=None,
+                status="No file match",
+                genres=["comedy"],
+                rating="TV-14",
+                alternate=alt,
+            )
+        self.slots[4].update(
+            title="Different",
+            path=None,
+            status="No file match",
+            genres=["comedy"],
+            rating="TV-14",
+            alternate=dict(
+                title="Alt 3",
+                season=1,
+                episode=2,
+                year=2020,
+                path=self.add("Alt 3", 2, 1320, False),
+            ),
+        )
+        for mode in ("compact", "bonus"):
+            slots = self.build(mode)
+            self.assertEqual(
+                [s["start"] for s in slots],
+                [0, 1320, 2640, 3960, 5280, 7200, 8520],
+            )
+            self.assertEqual(
+                [bool(s.get("idle")) for s in slots],
+                [False, False, False, False, True, False, True],
+            )
+            self.assertEqual(slots[4]["end"], 7200)
+            self.assertEqual(slots[5]["title"], "Different")
+
+        # In bonus mode with a Smart catalog, the tail of the series block gets
+        # a Fill-in instead of a long gap, and refreshes keep the timeline.
+        catalog = self.fill_catalog(2, 2)
+        built = self.fill("bonus", catalog)
+        slots = built["a"]["slots"]
+        self.assertEqual(
+            [s["start"] for s in slots],
+            [0, 1320, 2640, 3960, 5280, 6540, 7200, 8520],
+        )
+        self.assertTrue(slots[4]["fill"] and slots[4]["bonus"])
+        self.assertTrue(slots[5]["idle"])
+        self.assertEqual(slots[6]["title"], "Different")
+        for now in (1500, 4200, 5500, 6700):
+            again = self.fill("bonus", catalog, built, now)["a"]["slots"]
+            self.assertEqual(again, [s for s in slots if s["end"] > now])
+
+    def test_refresh_during_substituted_bonus_keeps_original_block(self):
+        # Slot 2 substitutes with Example (which has an unused bonus episode);
+        # slots 0, 1, 3 substitute with different series under the same show.
+        pool_alt = dict(
+            title="Example",
+            season=1,
+            episode=1,
+            year=0,
+            path=self.slots[0]["path"],
+        )
+        self.add("Example", 5, 1320, False)
+        other_alts = [
+            dict(
+                title=f"Other {i}",
+                season=1,
+                episode=1,
+                year=2020,
+                path=self.add(f"Other {i}", 1, 1320, False),
+            )
+            for i in range(3)
+        ]
+        # Keep one Example slot later in the guide so Library indexes Example.
+        self.slots[4]["title"] = "Example"
+        for idx, alt in zip(
+            (0, 1, 2, 3), (other_alts[0], other_alts[1], pool_alt, other_alts[2])
+        ):
+            self.slots[idx].update(
+                title="Marathon",
+                path=None,
+                status="No file match",
+                alternate=alt,
+            )
+        old = self.build("bonus")
+        self.assertEqual(
+            [s["start"] for s in old],
+            [0, 1320, 2640, 3960, 5280, 6600, 7200, 8520],
+        )
+        self.assertTrue(old[3]["bonus"])
+        self.assertEqual(old[3]["title"], "Example")
+        self.assertEqual(old[4]["title"], "Marathon")
+        for now in (1600, 3670, 4100, 5300, 6700):
+            new = self.build("bonus", previous={"a": {"slots": old}}, now=now)
+            self.assertEqual(new, [s for s in old if s["end"] > now])
+
+    def test_movie_tail_stays_off_air_in_bonus_mode(self):
+        catalog = self.fill_catalog(1, 2)
+        movie = self.root / "Movies" / "Feature (2020).mkv"
+        movie.write_bytes(b"movie")
+        self.files[str(movie)] = 5400
+        self.slots[:] = [
+            dict(
+                title="Feature",
+                kind="movie",
+                season=0,
+                episode=0,
+                year=2020,
+                start=0,
+                end=7200,
+                genres=["comedy"],
+                rating="TV-14",
+                path=str(movie),
+                status="Ready",
+            )
+        ]
+        slots = self.fill("bonus", catalog)["a"]["slots"]
+        self.assertEqual(
+            [(s["start"], s["end"], bool(s.get("idle"))) for s in slots],
+            [(0, 5400, False), (5400, 7200, True)],
+        )

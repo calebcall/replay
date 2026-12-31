@@ -20,7 +20,7 @@ def series(slot):
         and play.get("episode")
         and play["path"]
     ):
-        return normalize(slot["title"]), normalize(play["title"])
+        return normalize(slot.get("source_title", slot["title"]))
 
 
 def day(timestamp, zone, clock):
@@ -288,8 +288,10 @@ def daily_pack(
         yield idle(cursor, boundary)
 
 
-def pack(group, pool, reserved, length, bonus, cursor, warm):
+def pack(group, pool, reserved, length, bonus, cursor, warm, recent=None, fill=None):
     boundary = group[-1]["end"]
+    if recent is None:
+        recent = {}
     # Reserve enough time for all later scheduled files, including longer cuts.
     lengths = [length(playback(s)["path"]) for s in group]
     remaining = sum(lengths)
@@ -304,14 +306,15 @@ def pack(group, pool, reserved, length, bonus, cursor, warm):
             continue
         yield dict(slot, start=cursor, end=cursor + seconds, source_end=slot["end"])
         cursor += seconds
+        play = playback(slot)
+        recent[play["path"]] = cursor
         key = series(slot)
         if not bonus or not key:
             continue
-        play = playback(slot)
         room = min(slot["end"] - cursor, boundary - cursor - remaining)
         if room <= 0:
             continue
-        options = pool.get(key[1], [])
+        options = pool.get(normalize(play["title"]), [])
 
         def rank(item):
             season, episode, _ = item
@@ -339,6 +342,7 @@ def pack(group, pool, reserved, length, bonus, cursor, warm):
                     start=cursor,
                     end=cursor + seconds,
                     title=play["title"],
+                    source_title=slot["title"],
                     kind="series",
                     season=season,
                     episode=episode,
@@ -349,9 +353,28 @@ def pack(group, pool, reserved, length, bonus, cursor, warm):
                     source_end=slot["end"],
                 )
                 cursor += seconds
+                recent[path] = cursor
                 room -= seconds
                 if room <= 0:
                     break
+    if bonus and fill and series(group[0]):
+        while item := fill.pick(cursor, boundary, recent):
+            duration = item["measured"] + 1
+            reserved.add(item["path"])
+            cursor += duration
+            recent[item["path"]] = cursor
+            yield dict(
+                {
+                    k: item[k]
+                    for k in ("title", "kind", "season", "episode", "year", "path")
+                },
+                start=cursor - duration,
+                end=cursor,
+                status="Fill-in",
+                bonus=True,
+                fill=True,
+                source_end=boundary,
+            )
     if cursor < boundary:
         yield idle(cursor, boundary)
 
@@ -550,7 +573,15 @@ def schedule(source, library, cfg, previous, now, managed=(), catalog=(), rules=
                     out.extend(dict(s) for s in group)
                 continue
             for s in pack(
-                group, pool, reserved, length, mode in ("bonus", "daily"), start, warm
+                group,
+                pool,
+                reserved,
+                length,
+                mode in ("bonus", "daily"),
+                start,
+                warm,
+                recent,
+                fill,
             ):
                 out.append(dict(s, block_end=group[-1]["end"], timing=mode))
     return result
