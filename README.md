@@ -27,7 +27,21 @@ Use HTTPS and restrict the service to trusted networks. The M3U playlist, XMLTV 
 
 Local login is the default. On first visit, create one administrator with a password of at least 12 characters. Existing installations use their previous management key once for setup. Without ADMIN_SHA256, Replay generates a private setup key on first visit. Read it with `docker compose exec rewind cat /app/data/setup-key`. After setup the key cannot sign in or authorize requests. Sessions expire after 12 hours or a restart. Change the password under Settings to invalidate other sessions.
 
-For Authentik forward auth, configure the proxy to authenticate every UI request and overwrite X-Authentik-Username. Set AUTH_MODE=proxy, TRUSTED_PROXIES to the comma-separated addresses of the direct proxy peers and PROXY_USERS to the exact authorized usernames. Restrict direct access to the backend and avoid trusting a shared Docker network. Exempt the playback endpoints at the proxy. Do not enable proxy mode until the header and network restrictions are in place.
+### Reverse proxy sign-in
+
+Use this mode with any authenticating reverse proxy. Keep local login until your proxy requires sign-in, authorizes **only Replay administrators** and removes any client-supplied identity and group headers before writing its own. Anyone the proxy admits has full administrator privileges by default. Restrict backend access to the proxy.
+
+For a Compose proxy service named `gateway` on a private network, put these settings in the Replay environment and recreate the service.
+
+```dotenv
+AUTH_MODE=proxy
+TRUSTED_PROXIES=gateway
+PROXY_USER_HEADER=X-Forwarded-User
+```
+
+Use the header your proxy actually sets. Examples include `X-Authentik-Username`, `Remote-User` and `X-Auth-Request-User`. TRUSTED_PROXIES accepts comma-separated IP addresses, CIDRs or DNS names. Trust only controlled addresses or private DNS names. Replay matches the direct connection and ignores forwarded client addresses. Do not trust the entire LAN or a shared container subnet.
+
+Optionally set PROXY_USERS to exact usernames or PROXY_GROUPS to allowed groups. With both configured the user must pass both checks. Set PROXY_GROUP_HEADER and PROXY_GROUP_SEPARATOR to match the upstream format. Both restrictions are optional. Keep `/channels.m3u`, `/guide.xml` and `/live/<channel>.ts` outside the interactive login on a trusted network. Confirm anonymous UI access is denied and check the signed-in identity under Settings. To recover, restore AUTH_MODE=local and recreate the container. Local account data is preserved.
 
 SQLite state lives in /app/data/rewind.db. Keep the state volume across redeployments, use a single replica and back it up. Dashboard settings supersede initial environment defaults after saving. The monitor and guide use the same lookahead as requests. Source coverage can be shorter than the configured window. Set an explicit list of channel IDs. A channel missing from the feed, a gap, a failed refresh or a truncated horizon blocks cleanup.
 

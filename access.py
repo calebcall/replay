@@ -3,7 +3,9 @@
 import hashlib
 import hmac
 import os
+import re
 import secrets
+import socket
 import threading
 import time
 from collections import deque
@@ -45,21 +47,50 @@ def setup_hash():
     return hashlib.sha256(path.read_bytes().strip()).hexdigest()
 
 
+def items(key):
+    return {v.strip() for v in os.getenv(key, "").split(",") if v.strip()}
+
+
+def proxy_matches(address):
+    """Match the TCP peer only, never a forwarded address."""
+    peer = ip_address(address)
+    for allowed in items("TRUSTED_PROXIES"):
+        try:
+            if peer in ip_network(allowed):
+                return True
+        except ValueError:
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*", allowed):
+                continue
+            try:
+                answers = socket.getaddrinfo(allowed, None, type=socket.SOCK_STREAM)
+            except OSError:
+                continue
+            if any(ip_address(addr[4][0]) == peer for addr in answers):
+                return True
+    return False
+
+
+def identity_header():
+    return os.getenv("PROXY_USER_HEADER", "X-Forwarded-User")
+
+
 def trusted_user():
-    peers = os.getenv("TRUSTED_PROXIES", "").split(",")
-    allowed = os.getenv("PROXY_USERS", "").split(",")
-    name = request.headers.get("X-Authentik-Username", "")
-    if (
-        name
-        and name in allowed
-        and any(
-            ip_address(request.remote_addr) in ip_network(p.strip())
-            for p in peers
-            if p.strip()
+    if not proxy_matches(request.remote_addr):
+        abort(403, "Untrusted reverse proxy.")
+    name = request.headers.get(identity_header(), "").strip()
+    if not name or "," in name:
+        abort(403, "The proxy must provide a single authenticated username.")
+    users, groups = items("PROXY_USERS"), items("PROXY_GROUPS")
+    if users and name not in users:
+        abort(403)
+    if groups:
+        value = request.headers.get(
+            os.getenv("PROXY_GROUP_HEADER", "X-Forwarded-Groups"), ""
         )
-    ):
-        return name
-    abort(403, "Replay requires an authorized identity from a trusted proxy.")
+        separator = os.getenv("PROXY_GROUP_SEPARATOR", ",") or ","
+        if not groups.intersection(part.strip() for part in value.split(separator)):
+            abort(403)
+    return name
 
 
 def login(user):
@@ -132,7 +163,11 @@ def register(app):
 
     @app.context_processor
     def identity():
-        return dict(local_auth=mode() == "local")
+        return dict(
+            local_auth=mode() == "local",
+            identity_header=identity_header(),
+            proxy_restricted=bool(items("PROXY_USERS") or items("PROXY_GROUPS")),
+        )
 
     @app.route("/login", methods=["GET", "POST"])
     def signin():

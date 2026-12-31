@@ -43,6 +43,10 @@ lookup.oninput=()=>{
 };
 </script>
 {% else %}
+<section class="setting"><div><h2>Authentication</h2><p>Signed in as {{g.user}}</p></div><div>
+{% if local_auth %}<b>Local account</b><p>For single sign-on, configure your reverse proxy to authenticate users and replace the identity header. Set AUTH_MODE=proxy, TRUSTED_PROXIES and PROXY_USER_HEADER in your deployment, then restart Replay.</p>
+{% else %}<b>Trusted proxy</b><p>Identity header · {{identity_header}}</p><p>{{'Replay applies additional restrictions.' if proxy_restricted else 'Your proxy controls administrator access.'}}</p>{% endif %}
+</div></section>
 <form method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}">
 <section id="channels-section" class="setting"><div><h2>Guide channels</h2><p>Search the XMLTV feed to add or remove stations.</p></div><div>
 <label>Find a channel<input id="find" type="search" placeholder="Search by channel name or ID"></label>

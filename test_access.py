@@ -100,7 +100,7 @@ class AccessTests(TestCase):
             TRUSTED_PROXIES="127.0.0.1",
             PROXY_USERS="owner",
         ):
-            headers = {"X-Authentik-Username": "owner"}
+            headers = {"X-Forwarded-User": "owner"}
             self.assertEqual(self.client.get("/settings").status_code, 403)
             self.assertEqual(
                 self.client.get(
@@ -115,4 +115,40 @@ class AccessTests(TestCase):
             )
             self.assertEqual(
                 self.client.post("/manage", headers=headers).status_code, 403
+            )
+
+    def test_proxy_delegation_and_optional_groups(self):
+        with (
+            patch.dict(
+                os.environ,
+                AUTH_MODE="proxy",
+                TRUSTED_PROXIES="gateway",
+                PROXY_USER_HEADER="Remote-User",
+                PROXY_USERS="",
+                PROXY_GROUPS="",
+            ),
+            patch(
+                "access.socket.getaddrinfo",
+                return_value=[(None, None, None, None, ("127.0.0.1", 0))],
+            ),
+        ):
+            headers = {"Remote-User": "new-user"}
+            self.assertEqual(
+                self.client.get("/settings", headers=headers).status_code, 200
+            )
+            os.environ.update(
+                PROXY_GROUPS="admins",
+                PROXY_GROUP_HEADER="Remote-Groups",
+                PROXY_GROUP_SEPARATOR="|",
+            )
+            self.assertEqual(
+                self.client.get("/settings", headers=headers).status_code, 403
+            )
+            headers["Remote-Groups"] = "staff|admins"
+            self.assertEqual(
+                self.client.get("/settings", headers=headers).status_code, 200
+            )
+            os.environ["TRUSTED_PROXIES"] = ""
+            self.assertEqual(
+                self.client.get("/settings", headers=headers).status_code, 403
             )
