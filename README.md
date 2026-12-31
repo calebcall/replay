@@ -1,7 +1,7 @@
 <h1>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/replay.png">
-    <img src="docs/brand/replay-on-light.png" alt="Replay" width="255" height="75">
+    <img src="docs/brand/replay-on-light.png" alt="Replay — Channel Surfing for Silo" width="428">
   </picture>
 </h1>
 

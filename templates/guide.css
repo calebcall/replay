@@ -923,8 +923,8 @@ details label {
     white-space: nowrap;
   }
   .brand img {
-    width: 119px;
-    height: 35px;
+    width: 127px;
+    height: auto;
   }
 }
 @media (max-width: 780px) {
@@ -951,8 +951,8 @@ details label {
     font-size: 12px;
   }
   header .brand img {
-    width: 102px;
-    height: 30px;
+    width: 116px;
+    height: auto;
   }
   h1 {
     font-size: 26px;

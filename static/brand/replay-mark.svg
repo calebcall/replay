@@ -1,24 +1,29 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100" role="img" aria-label="Replay">
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Replay">
   <title>Replay</title>
   <defs>
-    <linearGradient id="replay" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="35.84" y2="93.36">
-      <stop offset="5%" stop-color="#73C2FF"/>
-      <stop offset="20%" stop-color="#1487FE"/>
-      <stop offset="53%" stop-color="#0142FB"/>
-      <stop offset="63%" stop-color="#0034FB"/>
-      <stop offset="63%" stop-color="#FF426D"/>
-      <stop offset="69%" stop-color="#FF2358"/>
-      <stop offset="78%" stop-color="#F50B4F"/>
-      <stop offset="82.5%" stop-color="#E50948"/>
-      <stop offset="82.5%" stop-color="#FFAC3F"/>
-      <stop offset="89%" stop-color="#FF861A"/>
-      <stop offset="98%" stop-color="#FA7604"/>
-      <stop offset="100%" stop-color="#F56E01"/>
+    <linearGradient id="blue" x2="0" y2="1"><stop stop-color="#64B7FF"/><stop offset=".14" stop-color="#1487FE"/><stop offset=".8" stop-color="#0142FB"/><stop offset="1" stop-color="#002ADF"/></linearGradient>
+    <linearGradient id="red" x1=".15" y1=".15" x2=".65" y2=".95"><stop stop-color="#FF537B"/><stop offset=".22" stop-color="#FF2358"/><stop offset=".72" stop-color="#F50B4F"/><stop offset="1" stop-color="#D9073F"/></linearGradient>
+    <linearGradient id="orange" x1=".18" y1=".1" x2=".47" y2="1"><stop stop-color="#FFBA56"/><stop offset=".36" stop-color="#FF861A"/><stop offset=".86" stop-color="#FA7604"/><stop offset="1" stop-color="#E36000"/></linearGradient>
+  <linearGradient id="tube" x1=".3" y1="0" x2=".7" y2="1">
+      <stop stop-color="#20216c"/><stop offset=".65" stop-color="#090e40"/><stop offset="1" stop-color="#0b1263"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="0" y1=".8" x2=".92" y2=".15">
+      <stop stop-color="#ff861a"/><stop offset=".28" stop-color="#ff6712"/><stop offset=".8" stop-color="#ff1754"/>
     </linearGradient>
   </defs>
-  <path fill="url(#replay)" fill-rule="evenodd" d="
-    M9 13 Q9 4 18 4 H52 C73 4 85 16 85 35 C85 48 78 58 66 63
-    L87 90 Q91 96 84 96 H65 Q61 96 58 92 L39 66 H33 V90
-    Q33 96 27 96 H15 Q9 96 9 90 Z
-    M33 22 Q33 16 38.5 19 L60 31 Q66 34.5 60 38 L38.5 50 Q33 53 33 47 Z"/>
+  <g transform="translate(4 9) scale(1.17) rotate(-7 50 55)">
+  <g transform="translate(14.125 1.04) scale(0.875)"><path d="M47 32L26 9M47 32L66 7" stroke="#247bff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <circle cx="26" cy="9" r="6.9" fill="url(#orange)"/>
+  <circle cx="66" cy="7" r="6.9" fill="url(#red)"/>
+  <path transform="translate(-18 13.2)" fill="url(#orange)" d="M18 25Q50 19 82 25Q95 27 96 40Q97 59 93 77Q91 87 78 89Q50 93 20 88Q8 86 6 74Q2 55 4 40Q5 28 18 25Z"/>
+  <path transform="translate(-9 6.6)" fill="url(#red)" d="M18 25Q50 19 82 25Q95 27 96 40Q97 59 93 77Q91 87 78 89Q50 93 20 88Q8 86 6 74Q2 55 4 40Q5 28 18 25Z"/>
+  <path fill="url(#blue)" d="M18 25Q50 19 82 25Q95 27 96 40Q97 59 93 77Q91 87 78 89Q50 93 20 88Q8 86 6 74Q2 55 4 40Q5 28 18 25Z"/>
+  <path fill="url(#tube)" d="M22 34Q47 30 75 34Q84 35 85 43Q87 56 84 70Q83 78 74 79Q50 82 24 79Q16 78 15 69Q12 55 14 43Q15 35 22 34Z"/>
+  <path d="M18 59Q16 49 18 42Q19 38 25 37Q42 34 62 36C37 39 23 44 18 59" fill="#4783FF" opacity=".24"/>
+  <path d="M29 45L38 51L28 55" fill="none" stroke="#fff" stroke-width="5.7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M59 45Q59 41 62.5 43L73 49Q76.5 51 73 53L62.5 59Q59 61 59 57Z" fill="#fff"/>
+  <path fill="url(#glow)" d="M27 63Q26 61 29 61L41 60Q43 60 41 62L39 64C47 69 57 69 66 62Q68 60 67 63C62 76 44 79 33 69L31 72Q29 74 29 71Z"/>
+  </g>
+  </g>
+
 </svg>

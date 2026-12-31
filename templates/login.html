@@ -6,7 +6,7 @@
 body{padding:0;display:grid;place-items:center;min-height:100dvh}
 main{width:min(100%,490px)}.admin .brand{justify-content:center;margin:0 0 var(--section-gap)}
 h1{font-size:24px;margin-bottom:0}.account-form{margin-top:var(--field-gap)}button{width:100%;background:var(--accent);color:black}
-</style><body>{% include 'feedback.html' %}<main class="admin"><div class="brand row"><img src="./static/brand/replay.svg" alt="Replay" width="136" height="40"></div><section>
+</style><body>{% include 'feedback.html' %}<main class="admin"><div class="brand row"><img src="./static/brand/replay.svg" alt="Replay" width="160" height="44"></div><section>
 <h1>{{'Change password' if change else 'Create administrator' if setup else 'Sign in'}}</h1>
 {% if error %}<p class="warn" role="alert">{{'Enter a username and a password of 12 to 256 characters.' if setup else 'Check your credentials and try again.'}}</p>{% endif %}
 <form class="account-form" method="post"><input type="hidden" name="csrf" value="{{session.csrf}}">
