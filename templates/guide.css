@@ -545,6 +545,18 @@ details button,
   --playing: #381e50;
   --stripe: #c084fc;
 }
+.block.sub {
+  --stripe: #eab562;
+}
+.block.sub small {
+  color: #f6c879;
+}
+.block.missing {
+  --tile: #202025;
+  --playing: #27272d;
+  --stripe: #565661;
+  color: var(--quiet);
+}
 .block {
   background: var(--tile, #222227);
   border-color: #2b2b32;
@@ -586,8 +598,12 @@ details button,
 .compact .block {
   inset-block: 2px;
 }
+.compact .block small {
+  font-size: 11px;
+  margin-top: 0;
+}
 .compact .station b,
-.compact .channel small {
+.compact .ready small {
   display: none;
 }
 dialog {
@@ -929,6 +945,12 @@ details label {
     padding: 0 6px;
     gap: 4px;
     font-size: 10px;
+  }
+  .sub small [aria-hidden] {
+    display: none;
+  }
+  .block.sub small {
+    font-size: 11px;
   }
   .copy {
     padding: 0 6px;

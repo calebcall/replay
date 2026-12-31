@@ -324,13 +324,19 @@ class Management(TestCase):
             http.post("/manage", data=dict(data, csrf=token(http))).status_code, 303
         )
         self.assertEqual(m.load(self.db, "alternates", {}), {"a": "channel"})
+        self.result["a"]["name"] = "Example network"
+        with patch.object(app, "snapshot", self.result):
+            self.assertIn("Missing · S1:E5".encode(), http.get("/").data)
         self.slot["alternate"] = dict(
             title="Replacement", path="/private/test.mkv", season=2, episode=4
         )
-        self.result["a"]["name"] = "Example network"
         with patch.object(app, "snapshot", self.result):
             page = http.get("/").data
-            self.assertIn(b"Replacement S2 E4", page)
+            self.assertIn(b'data-title="Example"', page)
+            self.assertIn(b'data-alt="Replacement S2 E4"', page)
+            self.assertIn(b'data-why="Channel rerun"', page)
+            self.assertIn(b'<span class="programme">Replacement</span>', page)
+            self.assertIn("S2:E4 · Substitute".encode(), page)
             self.assertNotIn(b"/private/test.mkv", page)
             self.assertIn(b"<title>Replacement</title>", http.get("/guide.xml").data)
             self.assertEqual(http.get("/preview/a/1.mp4").status_code, 404)

@@ -207,12 +207,17 @@ function filter() {
     .sort((a, b) => a.dataset.start - b.dataset.start)) {
     const el = document.createElement("button"),
       info = document.createElement("small");
-    el.textContent = b.dataset.title + " " + b.dataset.number;
+    const d = b.dataset;
+    el.textContent = d.alt || d.title + " " + d.number;
     info.textContent = [
       stationOf(b).dataset.name,
       day(b.dataset.start),
       clock(b.dataset.start),
-      b.dataset.state,
+      d.alt
+        ? "Substitute for " + d.title + " " + d.number
+        : d.preview
+          ? "Exact match"
+          : "Missing",
     ].join(" · ");
     el.append(info);
     el.onclick = b.onclick;
@@ -317,7 +322,9 @@ function openDetail(b) {
       clock(d.start) +
       " – " +
       clock(d.end);
-  $("title").textContent = channel ? station.name : d.title + " " + d.number;
+  $("title").textContent = channel
+    ? station.name
+    : (d.alt ? "Scheduled · " : "") + d.title + " " + d.number;
   $("description").textContent = channel
     ? station.id
     : [d.subtitle, d.info].filter(Boolean).join(" · ");

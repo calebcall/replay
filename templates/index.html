@@ -46,10 +46,10 @@
 <button class="block {{state}}" data-state="{{state}}" data-kind="{{s.kind or 'other'}}" data-start="{{s.start}}" data-end="{{s.end}}" data-title="{{s.title}}" data-info="{{s.description|default('')}}" data-subtitle="{{s.subtitle|default('')}}" data-reason="{{s.status}}"
 data-number="{% if s.season %}S{{s.season}} E{{s.episode}}{% elif s.year %}{{s.year}}{% endif %}"
 {% if play.path %}data-preview="./preview/{{row.key}}/{{s.start}}.mp4"{% endif %}
-{% if state=='sub' %}data-why="{{play.reason|default('')}}" data-alt="{{play.title}} {% if play.season %}S{{play.season}} E{{play.episode}}{% else %}{{play.year}}{% endif %}"{% endif %}
+{% if state=='sub' %}data-why="{{play.reason or ('Same series' if play.season and play.title==s.title else 'Channel rerun')}}" data-alt="{{play.title}}{% if play.season %} S{{play.season}} E{{play.episode}}{% elif play.year %} ({{play.year}}){% endif %}"{% endif %}
 {% if admin and j and j.provider in ['sonarr','radarr','seerr'] %}data-key="{{j.key}}" data-provider="{{j.provider}}" data-season="{{j.season}}" data-id="{{j.external or ''}}"{% endif %}>
-<span class="copy"><span class="programme">{{s.title}}{% if s.kind=='movie' and s.year %} ({{s.year}}){% endif %}</span>
-<small>{% if s.season %}S{{s.season}}:E{{s.episode}}{% if s.subtitle %} · {{s.subtitle}}{% endif %}{% else %}<span class="range"></span>{% if s.rating %} · {{s.rating}}{% endif %}{% endif %}</small></span>
+<span class="copy"><span class="programme">{{play.title}}{% if not play.season and play.year and s.kind=='movie' %} ({{play.year}}){% endif %}</span>
+<small>{% if state=='sub' %}<span aria-hidden="true">⇄ </span>{% if play.season %}S{{play.season}}:E{{play.episode}} · {% endif %}Substitute{% else %}{% if state=='missing' %}Missing · {% endif %}{% if s.season %}S{{s.season}}:E{{s.episode}}{% if s.subtitle %} · {{s.subtitle}}{% endif %}{% else %}<span class="range"></span>{% if s.rating %} · {{s.rating}}{% endif %}{% endif %}{% endif %}</small></span>
 </button>
 {% endfor %}
 </div></div>
