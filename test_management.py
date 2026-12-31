@@ -100,6 +100,17 @@ class Management(TestCase):
                 get.side_effect = response
                 self.assertEqual(m.run(self.db, self.result, self.cfg, self.now), [])
                 submit.assert_not_called()
+            for row, mismatch in [
+                (page("old"), True),
+                (page("a", enabled=False), False),
+            ]:
+                get.side_effect = [sources, row]
+                m.run(self.db, self.result, self.cfg, self.now)
+                self.assertEqual(
+                    "no matching channel IDs"
+                    in m.load(self.db, "report", {})["channel_error"],
+                    mismatch,
+                )
             get.side_effect = [sources, page("b", more=True), page("a")]
             m.run(self.db, self.result, self.cfg, self.now)
             get.assert_called_with(

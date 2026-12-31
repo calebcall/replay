@@ -26,7 +26,7 @@ button:disabled{cursor:wait;opacity:.6}
 {% if row.id=='seerr' %}<p>Use the API key from Seerr’s General settings. Test checks account and request access. Select Seerr in <a href="./settings#providers">Request providers</a> for movies or entire TV seasons.</p>{% endif %}
 {% if row.quality %}<p>{{'Root folders and quality profiles refresh automatically.' if row.configured else 'Test the connection to load root folders and quality profiles.'}} Use the root that maps to Replay’s {{'TVShows' if row.id=='sonarr' else 'Movies'}} mount.</p>{% endif %}
 </div>
-<form method="post" autocomplete="off"{% if row.quality and row.configured %} data-discover{% endif %}>
+<form method="post" autocomplete="off"{% if (row.quality or row.id=="silo") and row.configured %} data-discover{% endif %}>
 <input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="provider" value="{{row.id}}">
 {% if row.id=='xmltv' %}
 {% if missing_channels %}<p role="alert">This guide is missing {{missing_channels|length}} selected channel IDs. <a href="./settings#channels-section">Review channels</a>.</p>{% endif %}
@@ -39,7 +39,10 @@ button:disabled{cursor:wait;opacity:.6}
 {% else %}
 <label>Server URL<input type="url" name="url" value="{{row.url}}" placeholder="https://" required></label>
 <label>API key<input type="password" name="key" autocomplete="new-password" placeholder="{{'Leave blank to keep the current key' if row.configured else 'Enter an API key'}}"></label>
-{% if row.id=='silo' %}<label>Profile ID · required for account keys<input name="profile" value="{{profile}}"></label>{% endif %}
+{% if row.id=='silo' %}
+<small>Use the server address without /api/v2. Test the connection to find profiles available to this key.</small>
+<label hidden>Silo profile<select name="profile"><option value="{{profile}}"></option></select></label>
+{% endif %}
 {% if row.quality %}
 <div class="field-help"><label>Instance type<select name="instance"><option value="shared">Shared library</option><option value="dedicated" {{'selected' if row.dedicated}}>Dedicated to Replay</option></select></label>
 <small>Use dedicated mode only for a separate instance with its own /replay/{{'TVShows' if row.id=='sonarr' else 'Movies'}} root. Shared libraries require explicit cleanup permission in Settings.</small></div>

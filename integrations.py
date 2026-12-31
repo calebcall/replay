@@ -225,15 +225,96 @@ def guide_report(source, selected=()):
     )
 
 
+def discover_silo(values):
+    """Resolve the key's accessible profiles before making a viewer-scoped request."""
+    base = values["SILO_URL"] + "/api/v2"
+    auth = {"Authorization": "Bearer " + values["SILO_KEY"]}
+
+    def fetch(route, headers):
+        try:
+            response = requests.get(
+                base + route, headers=headers, timeout=12, allow_redirects=False
+            )
+        except requests.exceptions.SSLError as exc:
+            raise providers.Hold(
+                "Could not verify Silo’s TLS certificate. Check the server URL and certificate."
+            ) from exc
+        except requests.Timeout as exc:
+            raise providers.Hold("Silo did not respond within 12 seconds.") from exc
+        except requests.RequestException as exc:
+            raise providers.Hold(
+                "Replay could not reach Silo. Check the server URL and port."
+            ) from exc
+        status = response.status_code
+        if status == 401:
+            raise providers.Hold(
+                "Silo rejected the API key (HTTP 401). Check the key and server URL."
+            )
+        if status == 403:
+            access = "list profiles" if route == "/profiles" else "read the catalog"
+            raise providers.Hold(
+                f"Silo denied access (HTTP 403). Check that this key can {access}."
+            )
+        if status == 404 and route != "/profiles":
+            raise providers.Hold(
+                "Silo could not find the selected profile or catalog (HTTP 404). Test the connection again."
+            )
+        if status == 404 or 300 <= status < 400:
+            raise providers.Hold(
+                f"Silo API unavailable (HTTP {status}). Enter the Silo server URL without /api/v2 or a login page."
+            )
+        if status != 200:
+            raise providers.Hold(
+                f"Silo returned HTTP {status} while checking the connection."
+            )
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise providers.Hold(
+                "Expected a Silo API response. Check for a proxy login page."
+            ) from exc
+        if not isinstance(data, dict):
+            raise providers.Hold("Unexpected Silo API response. Check the server URL.")
+        return data
+
+    # Profile-bound keys list just their profile. Account keys may list several.
+    rows = fetch("/profiles", auth).get("items")
+    if not isinstance(rows, list):
+        raise providers.Hold("Silo returned an invalid profile list.")
+    profiles = [
+        {"id": row["id"], "name": row["name"]}
+        for row in rows
+        if isinstance(row, dict)
+        and isinstance(row.get("id"), str)
+        and row["id"]
+        and isinstance(row.get("name"), str)
+    ]
+    if not profiles or len(profiles) != len(rows):
+        raise providers.Hold("Silo returned no usable profiles for this key.")
+    selected = values["PROFILE_ID"]
+    if not selected and len(profiles) == 1:
+        selected = profiles[0]["id"]
+    profile = next((item for item in profiles if item["id"] == selected), None)
+    if not profile:
+        message = "Choose a Silo profile and try again."
+        if selected:
+            message = "This key cannot use the selected profile. " + message
+        return dict(message=message, silo_profiles=profiles, selected_profile="")
+    fetch("/catalog/filters", {**auth, "X-Profile-Id": selected})
+    return dict(
+        message="Connected to Silo as " + profile["name"],
+        silo_profiles=profiles,
+        selected_profile=selected,
+    )
+
+
 def discover(name, values):
     if name == "xmltv":
         return guide_report(values["XMLTV"])
+    if name == "silo":
+        return discover_silo(values)
     url, key = (values[k] for k in keys(name)[:2])
     headers = {"X-Api-Key": key}
-    if name == "silo":
-        headers = {"Authorization": "Bearer " + key}
-        if values["PROFILE_ID"]:
-            headers["X-Profile-Id"] = values["PROFILE_ID"]
 
     def fetch(route):
         r = requests.get(
@@ -243,10 +324,7 @@ def discover(name, values):
             raise ValueError
         return r.json()
 
-    if name == "silo":
-        if not isinstance(fetch("/api/v2/catalog/filters"), dict):
-            raise ValueError
-    elif name == "seerr":
+    if name == "seerr":
         if not fetch("/api/v1/auth/me").get("id") or not isinstance(
             fetch("/api/v1/request?take=1").get("results"), list
         ):
@@ -413,7 +491,9 @@ def register(app, wake):
         if match not in ("files", "silo"):
             abort(400)
         if match == "silo" and not configured("silo"):
-            abort(400, "Connect Silo in Settings → Connections before using API matching.")
+            abort(
+                400, "Connect Silo in Settings → Connections before using API matching."
+            )
         values = {"MATCH_MODE": match}
         for field in ("AUTO_REQUEST", "AUTO_CLEANUP"):
             allowed = (
@@ -482,6 +562,10 @@ def register(app, wake):
                                 ), 409
                     else:
                         result = discover(name, changes)
+                        if name == "silo":
+                            if not result["selected_profile"]:
+                                return jsonify(result), 409
+                            changes["PROFILE_ID"] = result["selected_profile"]
                     if action == "test":
                         if name in QUALITY:
                             remember_options(name, changes, result)
@@ -527,6 +611,8 @@ def register(app, wake):
                 OSError,
             ) as exc:
                 message = "Check the address, credentials and provider selections."
+                if name == "silo":
+                    message = "Enter a valid Silo server URL and API key."
                 if name == "xmltv":
                     message = "Could not read the XMLTV guide. Check the URL, file format and refresh interval."
                     if isinstance(exc, feed.RateLimited):

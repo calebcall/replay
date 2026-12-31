@@ -23,6 +23,7 @@ for (const form of document.querySelectorAll(".setting form")) {
     new URLSearchParams(location.search).get("saved") ===
     form.elements.provider.value;
   const savedMessage = saved ? "Settings updated. Guide refresh queued." : "";
+  const profile = form.elements.profile;
   let pending;
   function message(state, text) {
     status.dataset.state = state;
@@ -37,7 +38,14 @@ for (const form of document.querySelectorAll(".setting form")) {
     message("", "");
   }
   for (const field of ["url", "key"])
-    form.elements[field]?.addEventListener("input", cancel);
+    form.elements[field]?.addEventListener("input", () => {
+      cancel();
+      if (profile) {
+        profile.replaceChildren(new Option("", ""));
+        profile.closest("label").hidden = true;
+      }
+    });
+  profile?.addEventListener("change", cancel);
   const reveal = form.querySelector("[data-reveal]");
   if (reveal) {
     const input = form.elements.url;
@@ -107,8 +115,14 @@ for (const form of document.querySelectorAll(".setting form")) {
       }
       const result = await response.json();
       if (controller.signal.aborted) return;
+      if (profile && result.silo_profiles) {
+        const choices = result.silo_profiles.map(p => new Option(p.name, p.id));
+        profile.replaceChildren(new Option("Choose a profile…", ""), ...choices);
+        profile.value = result.selected_profile;
+        profile.closest("label").hidden = choices.length === 1 && !!profile.value;
+      }
       if (!response.ok) {
-        if (auto) throw Error();
+        if (auto && !profile) throw Error();
         if (result.missing?.length && action === "save") {
           message("warning", result.message);
           if (confirm(result.message + "\n\nSave anyway? Your selections will be kept. Replace missing channels in Settings before cleanup can resume.")) {
@@ -131,13 +145,13 @@ for (const form of document.querySelectorAll(".setting form")) {
         );
         return;
       }
-      message(result.warning ? "warning" : "success", auto ? savedMessage : result.message);
+      message(result.warning ? "warning" : "success", auto && !profile ? savedMessage : result.message);
     } catch {
       if (controller.signal.aborted) return;
       cancel();
       message(
         "error",
-        auto
+        auto && !profile
           ? "Couldn’t refresh provider options. Showing saved values. Test the connection to retry."
           : "Could not reach Replay. Reload and try again.",
       );

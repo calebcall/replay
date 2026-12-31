@@ -87,6 +87,12 @@ On each Replay guide refresh, only present, enabled channels in the enabled play
 
 Open **Requests** to search acquisitions, deletions or missing media separately. Each page shows up to 10 items. Search covers the whole tab. Cleanup selections apply to the current page only. Deletions show the reason and, for new deletions, when Replay removed the file.
 
+### Connecting Silo
+
+In **Settings → Connections → Silo**, enter the server address reachable from Replay (for example, `http://silo:8080` on a shared Docker network) and the API key. Leave off `/api/v2`. Choose **Test connection**. Replay uses the only available profile automatically or asks you to choose by name if the key can access several. Choose **Save** to store the verified profile and connection.
+
+The test checks profile discovery and catalog access. Following a playlist also requires access to Silo’s TV administration API. After changing XMLTV providers, refresh the playlist and guide in Silo and enable the new stations. Channel names can stay the same while their guide IDs change.
+
 ### Provider setup
 
 Choose TV and movie providers independently. Open Settings → Connections to test and save connections. Replay refreshes root folders and quality profiles when you open Settings → Connections and keeps the last known options in SQLite for each configured Sonarr and Radarr server. Use Test connection for a new address or API key. Save checks both selections against the live server. Saved connections persist across restarts. Removing a connection disconnects that provider. Set each server URL without the API suffix. Verify mappings, profiles, guide coverage and the daily limit before enabling automatic requests. Set **Requests per UTC day** to **0** for no daily limit (the default). A positive limit counts each attempted submission once across all channels. Turn off **Automatic requests** to pause automatic submissions. The tracked storage limit still applies. Uncertain writes stay in Review and do not retry automatically.

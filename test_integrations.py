@@ -45,6 +45,7 @@ class ProviderTests(TestCase):
                 "qualityprofile": [{"name": "HD", "id": 4}],
                 "me": {"id": 1},
                 "request?take=1": {"results": []},
+                "profiles": {"items": [{"id": "2", "name": "Viewer"}]},
                 "filters": {},
             }[url.split("/")[-1]],
         )
@@ -176,6 +177,63 @@ class ProviderTests(TestCase):
                 self.post(provider="xmltv", action="save", interval=60).status_code, 400
             )
         self.assertEqual(connections.current["SONARR_KEY"], "old-private-key")
+
+    def test_silo_single_profile_discovery_and_save(self):
+        form = dict(provider="silo", key="secret", url="http://silo:8080/")
+        tested = self.post(**form)
+        self.assertEqual(tested.json["selected_profile"], "2")
+        self.assertNotIn("SILO_KEY", connections.current)
+        profiles, catalog = self.get.call_args_list
+        self.assertEqual(profiles.args[0], "http://silo:8080/api/v2/profiles")
+        self.assertEqual(profiles.kwargs["headers"], {"Authorization": "Bearer secret"})
+        self.assertFalse(profiles.kwargs["allow_redirects"])
+        self.assertEqual(catalog.kwargs["headers"]["X-Profile-Id"], "2")
+        self.assertEqual(self.post(action="save", **form).status_code, 200)
+        self.assertEqual(connections.get("PROFILE_ID"), "2")
+        self.assertNotIn(b"secret", self.client.get("/providers").data)
+
+    def test_silo_account_requires_valid_profile(self):
+        profiles = [
+            dict(id="p1", name="First", private="hidden"),
+            dict(id="p2", name="Second"),
+        ]
+        self.get.side_effect = lambda url, **kwargs: Mock(
+            status_code=200, json=lambda: {"items": profiles}
+        )
+        for profile in ("", "old-profile"):
+            response = self.post(
+                provider="silo", action="save", key="secret", profile=profile
+            )
+            self.assertEqual(response.status_code, 409)
+            self.assertEqual(
+                response.json["silo_profiles"][0], {"id": "p1", "name": "First"}
+            )
+            self.assertNotIn(b"hidden", response.data)
+            self.assertNotIn("SILO_KEY", connections.current)
+        self.assertEqual(self.get.call_count, 2)
+        self.assertEqual(
+            self.post(
+                provider="silo", action="save", key="secret", profile="p2"
+            ).status_code,
+            200,
+        )
+        self.assertEqual(connections.get("PROFILE_ID"), "p2")
+
+    def test_silo_errors_are_specific_and_do_not_echo_responses(self):
+        for status in (302, 401, 403, 404, 503):
+            self.get.side_effect = [Mock(status_code=status, text="secret")]
+            response = self.post(provider="silo", key="secret")
+            self.assertIn(str(status), response.json["message"])
+            self.assertNotIn(b"secret", response.data)
+        self.get.side_effect = [
+            Mock(
+                status_code=200, json=lambda: {"items": [dict(id="p", name="profile")]}
+            ),
+            Mock(status_code=403),
+        ]
+        response = self.post(provider="silo", key="secret", action="save")
+        self.assertIn("catalog", response.json["message"])
+        self.assertNotIn("SILO_KEY", connections.current)
 
     def test_options_follow_saved_server_and_survive_outage(self):
         with closing(manager.connect()) as db:
