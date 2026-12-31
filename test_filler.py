@@ -116,3 +116,17 @@ class BroadcastTests(TestCase):
         self.assertEqual(self.feed["a"]["branding"], "full")
         self.assertEqual(len(self.feed["a"]["clips"]), 1)
         self.assertEqual(self.feed["b"]["clips"], [])
+
+    def test_replay_pages(self):
+        for route, heading in [
+            ("/requests", "Requests"),
+            ("/settings", "Settings"),
+            ("/manage", "Requests"),
+        ]:
+            page = self.http.get(route)
+            self.assertEqual(page.status_code, 200)
+            self.assertIn(f"<h1>{heading}</h1>".encode(), page.data)
+            self.assertIn(b"Replay", page.data)
+            self.assertNotIn(b"Rewind", page.data)
+            self.assertEqual(b'name="mapping"' in page.data, route == "/settings")
+        self.assertIn(b'group-title="Replay"', self.http.get("/channels.m3u").data)

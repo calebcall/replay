@@ -50,7 +50,7 @@ def demo(now):
                 "-i",
                 "testsrc2=size=640x360:rate=25",
                 "-vf",
-                "drawtext=text='REWIND   /   TEST SIGNAL':fontsize=24:fontcolor=white:box=1:boxcolor=black:boxborderw=12:x=32:y=h-60",
+                "drawtext=text='REPLAY   /   TEST SIGNAL':fontsize=24:fontcolor=white:box=1:boxcolor=black:boxborderw=12:x=32:y=h-60",
                 "-t",
                 "60",
                 "-c:v",
@@ -291,7 +291,7 @@ def playlist():
     lines = [f'#EXTM3U url-tvg="{base}/guide.xml"']
     for key, ch in snapshot.items():
         lines += [
-            f'#EXTINF:-1 tvg-id="{key}" group-title="Rewind",{ch["name"]}',
+            f'#EXTINF:-1 tvg-id="{key}" group-title="Replay",{ch["name"]}',
             f"{base}/live/{key}.ts",
         ]
     return Response("\n".join(lines) + "\n", mimetype="audio/x-mpegurl")
@@ -382,16 +382,16 @@ def encoder(path, seek, duration, offset, ident=None, graphics=""):
         args += ["-ss", f"{seek:.6f}", "-i", path]
         video = "scale=960:540:force_original_aspect_ratio=decrease,pad=960:540:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25"
     else:
-        args += ["-f", "lavfi", "-i", "color=c=0x101e33:s=960x540:r=25"]
-        video = "drawtext=text='REWIND   /   OFF AIR':fontsize=36:fontcolor=white:x=(w-tw)/2:y=(h-th)/2"
+        args += ["-f", "lavfi", "-i", "color=c=0x141417:s=960x540:r=25"]
+        video = "drawtext=text='REPLAY   /   OFF AIR':fontsize=36:fontcolor=white:x=(w-tw)/2:y=(h-th)/2"
         if ident:
             # Do not interpolate arbitrary XMLTV or channel text into FFmpeg syntax.
             name, upcoming = [re.sub(r"[^a-zA-Z0-9 ._-]", " ", t)[:34] for t in ident]
             video = (
-                "drawbox=x=80:y=170:w=6:h=200:color=0x76edc0:t=fill,"
-                "drawtext=text='REWIND    /    INTERMISSION':fontsize=18:fontcolor=0x76edc0:x=116:y=175,"
+                "drawbox=x=80:y=170:w=6:h=200:color=0xe8e8ec:t=fill,"
+                "drawtext=text='REPLAY    /    INTERMISSION':fontsize=18:fontcolor=0xe8e8ec:x=116:y=175,"
                 f"drawtext=text='{name}':fontsize=38:fontcolor=white:x=116:y=235,"
-                f"drawtext=text='UP NEXT    {upcoming}':fontsize=22:fontcolor=0xb5c4da:x=116:y=323"
+                f"drawtext=text='UP NEXT    {upcoming}':fontsize=22:fontcolor=0xa4a4ae:x=116:y=323"
             )
     if not audio:
         args += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]

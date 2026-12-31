@@ -183,12 +183,12 @@ def overlay(station, playing, upcoming):
     ]
     if station["branding"] == "full":
         lines = [
-            "drawbox=x=38:y=408:w=690:h=92:color=0x101e33@0.92:t=fill",
-            "drawbox=x=38:y=408:w=5:h=92:color=0x76edc0:t=fill",
-            "drawtext=text='NOW':fontsize=15:fontcolor=0x76edc0:x=62:y=428",
+            "drawbox=x=38:y=408:w=690:h=92:color=0x141417@0.92:t=fill",
+            "drawbox=x=38:y=408:w=5:h=92:color=0xe8e8ec:t=fill",
+            "drawtext=text='NOW':fontsize=15:fontcolor=0xe8e8ec:x=62:y=428",
             f"drawtext=text='{safe(label(playing))}':fontsize=21:fontcolor=white:x=135:y=424",
-            f"drawtext=text='{'NEXT' if upcoming else 'ON AIR'}':fontsize=15:fontcolor=0x76edc0:x=62:y=466",
-            f"drawtext=text='{safe(label(upcoming)) if upcoming else name}':fontsize=18:fontcolor=0xb5c4da:x=135:y=462",
+            f"drawtext=text='{'NEXT' if upcoming else 'ON AIR'}':fontsize=15:fontcolor=0xe8e8ec:x=62:y=466",
+            f"drawtext=text='{safe(label(upcoming)) if upcoming else name}':fontsize=18:fontcolor=0xa4a4ae:x=135:y=462",
         ]
         filters.extend(line + ":enable='lt(t,6)'" for line in lines)
     return "," + ",".join(filters)

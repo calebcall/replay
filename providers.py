@@ -151,7 +151,7 @@ def rewind_tag(provider, create=False):
     match = next((t for t in tags if t["label"] == "rewind"), None)
     if not match and create:
         match = api(provider, "POST", "/tag", {"label": "rewind"})
-    require(match and match["label"] == "rewind", "Rewind tag missing")
+    require(match and match["label"] == "rewind", "Replay ownership tag missing")
     return match["id"]
 
 

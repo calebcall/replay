@@ -16,6 +16,8 @@ wake = threading.Event()
 
 
 def register(app):
+    @app.get("/requests")
+    @app.get("/settings")
     @app.route("/manage", methods=["GET", "POST"])
     def manage():
         with closing(manager.connect()) as db:
@@ -28,7 +30,7 @@ def register(app):
                         request.form.get("password", "").encode()
                     ).hexdigest(),
                 ):
-                    abort(403, "A valid Rewind management key is required.")
+                    abort(403, "A valid Replay management key is required.")
                 if "filler" in request.form:
                     config = filler.settings(db)
                     scope = request.form.get("scope", "")
@@ -76,7 +78,7 @@ def register(app):
                     except (ValueError, requests.RequestException):
                         abort(400, "Check the provider ID and connection")
                     wake.set()
-                    return redirect("./manage#history", 303)
+                    return redirect("./requests", 303)
                 if "alternate" in request.form:
                     channel = request.form["alternate"]
                     mode = request.form.get("mode")
@@ -106,7 +108,7 @@ def register(app):
                     return redirect("./?saved=1", 303)
                 if "refresh" in request.form:
                     wake.set()
-                    return redirect("./manage#history", 303)
+                    return redirect("./requests", 303)
                 if "pin" in request.form:
                     db.execute(
                         "UPDATE jobs SET pinned=1-pinned,candidate=0 WHERE id=? AND state IN ('Managed','Pending')",
@@ -132,10 +134,13 @@ def register(app):
                     manager.save(db, "refresh_seconds", interval)
                     manager.save(db, "config", new)
                 wake.set()
-                return redirect("./manage?saved=1", 303)
+                return redirect(
+                    "./requests" if "pin" in request.form else "./settings?saved=1", 303
+                )
             jobs = db.execute("SELECT * FROM jobs ORDER BY id DESC").fetchall()
             return render_template(
                 "manage.html",
+                page="settings" if request.path == "/settings" else "requests",
                 cfg=cfg,
                 interval=manager.load(
                     db, "refresh_seconds", os.getenv("REFRESH_SECONDS", "1800")

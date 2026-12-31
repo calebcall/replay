@@ -116,7 +116,14 @@ $("scroll").onscroll = position;
 window.onresize = position;
 position();
 setInterval(position, 30000);
-$("exports").onclick = () => $("links").showModal();
+function connect() {
+  if (location.hash === "#connect") {
+    $("links").showModal();
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+}
+window.addEventListener("hashchange", connect);
+connect();
 const video = document.querySelector("video");
 function openDetail(b) {
   const station = stationOf(b).dataset,

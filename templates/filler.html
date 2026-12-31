@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Broadcast filler · Rewind</title>
+<title>Broadcast filler · Replay</title>
 <style>{% include 'guide.css' %}
-main{max-width:720px;padding-bottom:50px}label{display:block;padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}input{accent-color:var(--green);margin-right:8px}button{margin-top:20px;color:var(--green)}
-</style></head><body>
-<main><p><a href="./manage#filler">← Settings</a></p>
+main{max-width:720px;padding-bottom:50px}label{display:block;padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}input{accent-color:var(--green);margin-right:8px}button{margin-top:20px}
+</style></head><body>{% set page="settings" %}{% include "nav.html" %}
+<main class="clips"><p><a href="./settings#filler">← Settings</a></p>
 <h1>Broadcast filler</h1>
 <p>Choose up to 40 clips. Each clip plays at most once per break. The station ID fills the remaining time.</p>
 <form method="post" action="./manage">

@@ -1,39 +1,29 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rewind · TV guide</title>
+<title>Replay · TV guide</title>
 <style>{% include 'guide.css' %}</style></head>
 <body>
-<header><nav><a class="brand" href="./"><svg width="32" height="26" viewBox="0 0 32 26" fill="currentColor"><path d="M16 2Q16 0 14 2L1 12Q0 13 1 14L14 24Q16 26 16 24ZM32 2Q32 0 30 2L17 12Q16 13 17 14L30 24Q32 26 32 24Z"/></svg>Rewind</a>
-<a class="active" href="./">TV guide</a><a href="./manage#history">Requests</a><a href="./manage#settings">Settings</a>
-<span class="spacer"></span><button id="exports" aria-label="Connect to Silo">Connect to Silo ↗</button></nav></header>
+{% set page='guide' %}{% include 'nav.html' %}
 <main>
 {% if error %}<p class="warn">Guide refresh failed ({{error}}). Showing the last available schedule.</p>{% elif not rows %}<p>Preparing the lineup… <a href="./">Reload</a></p>{% endif %}
 {% if request.args.get('saved') %}<p>Broadcast settings saved. <a href="./">Reload after the guide refreshes.</a></p>{% endif %}
-<div class="row"><h1>Broadcast guide</h1><small id="stamp">{% if demo %}Demo · {% endif %}{% if updated %}Updated <time data-t="{{updated}}"></time>{% endif %}</small></div>
+<div class="heading"><div><h1>TV guide</h1><small id="stamp">{{rows|length}} channels · {{hours}} hours · {% if demo %}Demo · {% endif %}{% if updated %}Updated <time data-t="{{updated}}"></time>{% endif %}</small></div><a class="action" href="./settings#channels-section">Manage channels</a></div>
 {% set total=rows|sum(attribute='seconds') or 1 %}
 {% set exact=rows|sum(attribute='matched') %}
 {% set filled=rows|sum(attribute='filled') %}
-<div class="summary">
-<div>Channels<strong>{{rows|length}} <small>{{hours}}h guide</small></strong></div>
-<div>Library coverage<strong>{{(100*exact/total)|round|int}}% <small>exact</small></strong></div>
-<div>Playable with reruns<strong>{{(100*(exact+filled)/total)|round|int}}% <small>of airtime</small></strong></div>
-<a href="./manage#history">Failed requests<strong>{{jobs|selectattr('state','equalto','Failed')|list|length}} <small>View history ↗</small></strong></a>
-<a href="./manage">Managed storage<strong>{{'%.1f'|format(jobs|sum(attribute='size')/1e9)}} <small>/ {{cfg.budget}} GB</small></strong></a>
-</div>
-<div class="row" style="margin:0 0 14px;flex-wrap:wrap"><small>Times follow the broadcaster. Select a station to adjust substitutes and filler.</small><span class="spacer"></span><a href="./manage#settings">Manage XMLTV channels ↗</a></div>
 <section class="panel">
 <div class="toolbar row">
-<button id="now">● &nbsp;Now</button><button aria-label="Previous hour" id="back">‹</button>
+<button id="now">Now</button><button aria-label="Previous hour" id="back">‹</button>
 <select id="day" aria-label="Guide date"></select><button aria-label="Next hour" id="next">›</button>
 <span class="spacer"></span><input type="search" placeholder="Find a programme" id="search" aria-label="Find a programme">
 <select id="filter" aria-label="Availability"><option value="">All listings</option><option value="ready">Exact match</option><option value="sub">Substitute</option><option value="missing">Missing</option></select>
 </div>
 <div class="scroll" id="scroll"><div class="grid">
-<div class="track axis"><div class="label">CHANNELS</div><div class="lane" id="ticks"></div></div>
+<div class="track axis"><div class="label">Channel</div><div class="lane" id="ticks"></div></div>
 {% for row in rows %}
 <div class="track channel">
 <button class="label station" data-id="{{row.key}}" data-name="{{row.name}}" data-fill="{{row.filler}}" data-branding="{{row.branding}}" data-rule="{{rules.get(row.key,'series')}}" data-live="./live/{{row.key}}.ts">
-<span>{{row.name}}</span><small>{{(100*row.matched/(row.seconds or 1))|round|int}}% exact &nbsp;⚙</small></button>
+<span>{{row.name}}</span><small>{{(100*row.matched/(row.seconds or 1))|round|int}}% exact</small></button>
 <div class="lane">
 {% for s in row.slots %}
 {% set play=playback(s) %}{% set state='ready' if s.path else 'sub' if play.path else 'missing' %}
@@ -51,21 +41,14 @@ data-number="{% if s.season %}S{{s.season}} E{{s.episode}}{% elif s.year %}{{s.y
 <div id="needle"></div>
 </div></div>
 <div id="matches" hidden></div>
-<footer class="row"><span>● Exact match</span><span>● Substitute</span><span>● Missing</span><span class="spacer"></span><small id="zone"></small></footer>
+<footer class="row"><span>Exact match</span><span>Substitute</span><span>Missing</span><span class="spacer"></span><small id="zone"></small></footer>
 </section>
-<div class="bottom">
-<section><div class="row"><h2>Recent requests</h2><a href="./manage#history">View all ↗</a></div>
-{% for j in jobs[:4] %}<div class="item"><div>{{j.title}} {% if j.season %}S{{j.season}} E{{j.episode}}{% endif %}<small>{{j.reason}}</small></div><span class="{{'warn' if j.state=='Failed'}}">{{j.state}}</span></div>
-{% else %}<p>No requests recorded.</p>{% endfor %}</section>
-<section><div class="row"><h2>Providers</h2><a href="./manage#settings">Configure ↗</a></div>
-{% for name,status in report.get('providers',{}).items() %}<div class="item"><b>{{name|capitalize}}</b><small>{{status}}</small></div>{% endfor %}
-<p>Automatic requests {{'on' if auto else 'off'}} · <a href="./coverage.json">Coverage JSON</a></p></section>
-</div>
+<div class="coverage"><span><b>{{(100*exact/total)|round|int}}%</b> exact coverage</span><span><b>{{(100*(exact+filled)/total)|round|int}}%</b> playable with substitutes</span><a href="./coverage.json">Coverage JSON ↗</a></div>
 </main>
 <dialog id="detail"><button class="close" aria-label="Close">×</button><small id="when"></small><h2 id="title"></h2><p id="description"></p><p id="availability"></p>
 <video hidden controls playsinline></video><button id="watch">Preview · up to 15s</button>
 <form id="once" method="post" action="./manage"><input type="hidden" name="once"><label id="identifier" for="pid"></label><input name="provider_id" id="pid" required type="number" min="1"><label>Management key<input type="password" name="password" required></label><button>Request once</button></form>
-<form id="policy" method="post" action="./manage"><input type="hidden" name="alternate"><label>When the scheduled file is missing<select name="mode"><option value="off">No substitute</option><option value="series">Another episode of this show</option><option value="channel">Same show, then a channel rerun</option><option value="smart">Smart · same show, then similar programming</option></select></label><label>When nothing matches or playback ends early<select name="fill"><option value="off">Off-air card</option><option value="ident">Station ID and up next</option><option value="clips">Filler clips</option></select></label><label>On-screen graphics<select name="branding"><option value="none">None</option><option value="station">Station name</option><option value="full">Station name and Now / Next</option></select></label><a href="./manage#filler">Choose filler clips ↗</a><p>Smart uses measured runtimes and shared genres across the guide and mounted Sonarr and Radarr libraries, with a two-hour repeat guard. Playback stops at the next scheduled boundary. Short files use the channel’s filler setting.</p><label>Management key<input name="password" type="password" required></label><button>Save playback rule</button></form>
+<form id="policy" method="post" action="./manage"><input type="hidden" name="alternate"><label>When the scheduled file is missing<select name="mode"><option value="off">No substitute</option><option value="series">Another episode of this show</option><option value="channel">Same show, then a channel rerun</option><option value="smart">Smart · same show, then similar programming</option></select></label><label>When nothing matches or playback ends early<select name="fill"><option value="off">Off-air card</option><option value="ident">Station ID and up next</option><option value="clips">Filler clips</option></select></label><label>On-screen graphics<select name="branding"><option value="none">None</option><option value="station">Station name</option><option value="full">Station name and Now / Next</option></select></label><a href="./settings#filler">Choose filler clips ↗</a><p>Smart uses measured runtimes and shared genres across the guide and mounted Sonarr and Radarr libraries, with a two-hour repeat guard. Playback stops at the next scheduled boundary. Short files use the channel’s filler setting.</p><label>Management key<input name="password" type="password" required></label><button>Save playback rule</button></form>
 <a id="live">Open channel stream ↗</a></dialog>
 <dialog id="links"><button class="close" aria-label="Close">×</button><h2>Connect to Silo</h2><p>Use these URLs for your Live TV playlist and guide.</p>
 {% for label,url in [('M3U playlist','channels.m3u'),('XMLTV guide','guide.xml')] %}<label>{{label}}<input readonly onclick="this.select()" value="{{base}}/{{url}}"></label>{% endfor %}</dialog>
