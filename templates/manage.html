@@ -95,30 +95,38 @@ lookup.oninput=()=>{
 {% else %}
 <div data-panel="channels"><form method="post" action="./manage">
 <input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="section" value="channels">
-<section id="channels-section" class="setting"><div><h2>Guide channels</h2><p>Add stations from your <a href="./providers#xmltv">XMLTV guide</a>. New stations start in preview.</p></div><div>
-{% if missing_channels %}<p role="alert">These channel IDs are missing from the current guide. Replace them to resume cleanup.</p><p style="overflow-wrap:anywhere">{{missing_channels|join(', ')}}</p>{% endif %}
-<label>Find a channel<input id="find" type="search" placeholder="Search by channel name or ID"></label>
-<div id="results"></div>
-<details id="edit-ids"><summary>Edit channel IDs</summary><label>XMLTV channel IDs, comma separated<input id="channels" name="channels" value="{{cfg.channels|join(', ')}}"></label>
-</details><input type="hidden" name="original_channels" value="{{cfg.channels|join(', ')}}">
+<section id="channels-section">
+<div class="row"><h2>Your channels <small id="channel-count"></small></h2>
+<button type="button" id="browse-channels">+ Add channels</button></div>
+<p>Browse your <a href="./providers#xmltv">XMLTV guide</a> and add stations in preview. Save to publish your lineup.</p>
+{% if missing_channels %}<p class="warn" role="alert">Some channels are missing from the current guide. Replace or remove them to resume cleanup.</p>{% endif %}
+<input type="hidden" name="original_channels" value="{{cfg.channels|join(', ')}}">
+<div class="fields lineup-tools">
+<label>Filter lineup<input id="filter-lineup" type="search" placeholder="Search selected channels"></label>
+<label>Automatic requests<select name="silo_source" id="silo-source">
+<option value="">Channels checked below</option>
+{% if cfg.get('silo_source') %}<option selected value="{{cfg.silo_source}}">Silo · Saved playlist</option>{% endif %}
+</select></label>
+</div>
+<div class="field-help" id="request-channels">
+<small id="playlist-status" role="status">{% if configured('silo') %}Loading Silo playlists…{% else %}Check a channel to allow <a href="./settings#requests">automatic requests</a>, or <a href="./providers#silo">connect Silo</a> to follow a playlist.{% endif %}</small>
+<small id="silo-summary" hidden></small>
+</div>
+<div id="manual-channels"></div>
+<p id="empty-lineup" role="status" hidden></p>
 <div id="removal-options" class="field-help" hidden>
 <label class="remove-unused"><input type="checkbox" name="clean_removed" value="1" disabled>Clean up unused media</label>
 <small>Skip retention for Replay downloads from the removed channels. Files needed elsewhere and pinned files stay protected. Deletion requires two complete scans at least an hour apart and follows your automatic cleanup setting. {% if cleanup=='false' %}Dry run is on. No files will be deleted.{% endif %}</small>
 </div>
-</div></section>
-<section class="setting" id="request-channels">
-<div><h2>Selected channels</h2><p>Preview channels stay in the guide. Only eligible channels can trigger <a href="./settings#requests">automatic requests</a>.</p></div>
-<div>
-<label>Automatic request eligibility<select name="silo_source" id="silo-source">
-<option value="">Channels checked below</option>
-{% if cfg.get('silo_source') %}<option selected value="{{cfg.silo_source}}">Silo · Saved playlist</option>{% endif %}
-</select></label>
-<small id="playlist-status" role="status">{% if configured('silo') %}Loading Silo playlists…{% else %}No API key needed. Optionally connect <a href="./providers#silo">Silo</a> to follow a playlist.{% endif %}</small>
-<div id="manual-channels" class="field-help">
-{% for id in cfg.channels %}<label class="remove-unused"><input type="checkbox" name="request_channel" value="{{id}}" {{'checked' if id in cfg.get('request_channels', cfg.channels)}}>{{id}}</label>{% endfor %}
-</div>
-<small id="silo-summary" hidden></small>
-</div></section>
+</section>
+<dialog id="channel-picker" aria-labelledby="picker-title">
+<h2 id="picker-title">Add channels</h2>
+<label>Search the guide<input type="search" id="find" autofocus placeholder="Channel name or XMLTV ID"></label>
+<small id="catalog-count" role="status"></small>
+<div id="channel-results"></div>
+<div class="row"><button type="button" id="cancel-picker">Cancel</button>
+<button type="button" id="add-selection" disabled>Add selected</button></div>
+</dialog>
 <div class="save"><button>Save channels</button></div></form></div>
 <div data-panel="playback" hidden><form method="post" action="./manage">
 <input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="section" value="playback">

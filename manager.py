@@ -85,6 +85,11 @@ def settings(db):
 
 
 def section_settings(cfg, form, section):
+    if section == "channels" and "channels" not in form:
+        selected = sorted(set(form.getlist("channel_id")))
+        if not selected or any(not key.strip() or "," in key for key in selected):
+            raise ValueError("channels")
+        return dict(cfg, channels=selected)
     fields = {
         "channels": ("channels",),
         "playback": ("timing", "resync_time", "resync_zone"),

@@ -359,7 +359,7 @@ class ConfigTests(TestCase):
             csrf=csrf,
             section="channels",
             original_channels="",
-            channels="a,b",
+            channel_id=["a", "b", "a"],
             request_channel="a",
             silo_source="",
             hours="24",
@@ -378,6 +378,26 @@ class ConfigTests(TestCase):
             self.assertEqual(cfg["request_channels"], ["a"])
             self.assertEqual(cfg["hours"], 72)
             self.assertEqual(cfg["resync_time"], "02:30")
+
+    def test_channel_picker(self):
+        integrations.restore()
+        c = signed_in()
+        html = c.get("/settings").data
+        self.assertIn(b'id="channel-picker"', html)
+        self.assertNotIn(b'name="channels"', html)
+        form = dict(
+            csrf=token(c), section="channels", original_channels="", silo_source=""
+        )
+        self.assertEqual(c.post("/manage", data=form).status_code, 400)
+        form.update(
+            channel_id=["HBO.East", "HBO.West"],
+            request_channel=["HBO.East", "unselected"],
+        )
+        self.assertEqual(c.post("/manage", data=form).status_code, 303)
+        with closing(manager.connect()) as db:
+            cfg = manager.settings(db)
+            self.assertEqual(cfg["channels"], ["HBO.East", "HBO.West"])
+            self.assertEqual(cfg["request_channels"], ["HBO.East"])
 
     def test_connections_are_part_of_settings(self):
         integrations.restore()

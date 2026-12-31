@@ -730,7 +730,7 @@ dialog form {
 .title-match > * {
   min-width: 0;
 }
-.setting :is(output, #results, #local-settings):empty {
+.setting :is(output, #local-settings):empty {
   display: none;
 }
 .admin details[open] > :not(summary, [hidden]) {
@@ -872,11 +872,6 @@ details label {
 #filler .row {
   justify-content: flex-start;
   margin-bottom: 0;
-}
-#results {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--text-gap);
 }
 .admin section > .row input {
   max-width: 100%;
@@ -1295,10 +1290,27 @@ button[aria-busy="true"]::after {
 #manual-channels input {flex:none}
 #manual-channels label {flex:1; min-width:0;}
 #manual-channels button {padding:6px 12px;font-size:12px}
-#manual-channels.following input {display:none}
-#manual-channels.following label {cursor:default}
-.preferences #results:not(:empty) {display:grid;gap:6px;max-height:280px;overflow:auto}
-.preferences #results button {text-align:left;white-space:normal}
+#channel-picker {width:min(580px,94%);padding:22px}
+#channel-picker[open] {display:grid;gap:16px;grid-template-rows:auto auto auto minmax(0,1fr) auto;max-height:88dvh}
+#channel-picker h2, #channel-picker label {margin:0}
+#channel-results {overflow:auto;max-height:46dvh;overscroll-behavior:contain}
+#channel-results label {padding:12px 4px;border-bottom:1px solid var(--line)}
+#channel-results input {flex:none}
+#channel-results label > small {margin-left:auto;white-space:nowrap}
+#channel-results button {width:100%;margin-top:12px}
+#manual-channels span, #channel-results span {min-width:0;overflow-wrap:anywhere;font-size:14px}
+#manual-channels span small, #channel-results span small {display:block;font-weight:500;font-size:12px}
+#channel-count {margin-left:6px;font-weight:500;letter-spacing:0}
+.lineup-tools {margin:24px 0 10px}
+#manual-channels, #removal-options, #empty-lineup {margin-top:18px}
+#browse-channels, #add-selection {background:var(--accent);color:black;border-color:transparent}
+#add-selection:disabled, #channels-section ~ .save button:disabled {opacity:.5;cursor:default}
+@media(max-width:560px){
+  .fields.lineup-tools {grid-template-columns:minmax(0,1fr)}
+  .preferences #manual-channels > div {gap:8px}
+  #manual-channels button {padding:8px}
+  #channel-picker {padding:16px}
+}
 .preferences p a,.preferences small a {text-decoration:underline;text-underline-offset:3px;color:var(--ink)}
 .preferences h2 {font-size:20px}
 .preferences #save-auth {background:var(--accent);color:black}

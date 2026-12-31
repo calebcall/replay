@@ -1,23 +1,168 @@
-const search=document.querySelector('#find'),ids=document.querySelector('#channels'),results=document.querySelector('#results');
-const originalChannels={{cfg.channels|tojson}},removal=document.querySelector('#removal-options'),clean=removal.querySelector('input');
-const sourceSelect=document.querySelector('#silo-source'),manual=document.querySelector('#manual-channels'),
- playlistStatus=document.querySelector('#playlist-status'),summary=document.querySelector('#silo-summary');
-const savedSource={{cfg.get('silo_source','')|tojson}},lastSource={{report.get('silo_source','')|tojson}},
- lastEnabled=new Set({{report.get('request_channels',[])|tojson}});
-function showChannels(){
- const follow=!!sourceSelect.value;
- manual.classList.toggle('following',follow);
- summary.hidden=!follow;
+const byId = id => document.getElementById(id);
+const original = {{cfg.channels|tojson}}, selected = new Set(original);
+const allowed = new Set({{cfg.get('request_channels', cfg.channels)|tojson}});
+const missing = new Set({{missing_channels|list|tojson}});
+const manual = byId('manual-channels'), filter = byId('filter-lineup');
+const removal = byId('removal-options'), clean = removal.querySelector('input');
+const sourceSelect = byId('silo-source'), playlistStatus = byId('playlist-status');
+const savedSource = {{cfg.get('silo_source','')|tojson}}, lastSource = {{report.get('silo_source','')|tojson}};
+const lastEnabled = new Set({{report.get('request_channels',[])|tojson}});
+const picker = byId('channel-picker'), search = byId('find'), results = byId('channel-results');
+const add = byId('add-selection'), pending = new Set();
+let loading = false, catalog = new Map(), catalogMessage = 'Loading guide…';
 
- const current=sourceSelect.value===savedSource && savedSource===lastSource;
- for(const row of manual.children){
-  const input=row.querySelector('input');
-  const eligible=follow?current&&lastEnabled.has(input.value):input.checked;
-  row.querySelector('small').textContent=eligible?'Eligible':follow&&!current?'Pending':'Preview';
- }
- summary.textContent=current?'Based on the last guide refresh.':'Save to check enabled channels on the next guide refresh.';
+function element(tag, text) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  return node;
 }
-manual.onchange=sourceSelect.onchange=showChannels;
+function station(id) {
+  const name = catalog.get(id) || id;
+  const info = element('span', name);
+  if (name !== id) info.append(element('small', id));
+  if (missing.has(id)) info.append(element('small', 'Missing from guide'));
+  return info;
+}
+function matches(id, term) {
+  return [id, catalog.get(id) || ''].some(value => value.toLowerCase().includes(term));
+}
+function filterLineup() {
+  const term = filter.value.trim().toLowerCase();
+  let visible = 0;
+  for (const row of manual.children) {
+    row.hidden = !matches(row.dataset.id, term);
+    if (!row.hidden) visible++;
+  }
+  byId('channel-count').textContent = term ? visible+' of '+selected.size : selected.size;
+  const empty = byId('empty-lineup');
+  empty.hidden = visible > 0;
+  empty.textContent = selected.size ? 'No selected channels match your search.' : 'Add a channel to start your lineup.';
+}
+function renderLineup() {
+  const follow = !!sourceSelect.value;
+  const current = sourceSelect.value === savedSource && savedSource === lastSource;
+  byId('silo-summary').hidden = !follow;
+  byId('silo-summary').textContent = current ? 'Based on the last guide refresh.' : 'Save to check the playlist on the next guide refresh.';
+  manual.replaceChildren();
+  for (const id of selected) {
+    const row = document.createElement('div');
+    row.dataset.id = id;
+    const key = document.createElement('input');
+    key.type = 'hidden'; key.name = 'channel_id'; key.value = id;
+    const label = document.createElement('label');
+    label.className = 'remove-unused';
+    const check = document.createElement('input');
+    check.type = 'checkbox'; check.name = 'request_channel'; check.value = id;
+    check.checked = allowed.has(id); check.hidden = follow;
+    check.setAttribute('aria-label','Allow automatic requests for '+id);
+    const status = document.createElement('small');
+    function update() {
+      const eligible = follow ? current && lastEnabled.has(id) : check.checked;
+      status.textContent = follow && !current ? 'Pending' : eligible ? 'Eligible' : 'Preview';
+    }
+    check.onchange = () => {
+      if (check.checked) allowed.add(id); else allowed.delete(id);
+      update();
+    };
+    update();
+    if (follow) label.append(station(id)); else label.append(check, station(id));
+    const remove = element('button','Remove');
+    remove.type = 'button';
+    remove.setAttribute('aria-label','Remove '+id);
+    remove.onclick = () => {
+      selected.delete(id);
+      allowed.delete(id);
+      renderLineup();
+      filter.focus();
+    };
+    row.append(key, label, status, remove);
+    if (follow) row.append(check);
+    manual.append(row);
+  }
+  const removed = original.filter(id => !selected.has(id));
+  const scope = JSON.stringify(removed);
+  if (removal.dataset.scope !== scope) clean.checked = false;
+  removal.dataset.scope = scope;
+  removal.hidden = clean.disabled = !removed.length;
+  filter.form.querySelector('.save button').disabled = !selected.size;
+  filterLineup();
+}
+filter.oninput = filterLineup;
+sourceSelect.onchange = renderLineup;
+renderLineup();
+
+function updateSelection() {
+  add.disabled = !pending.size;
+  add.textContent = pending.size ? 'Add selected ('+pending.size+')' : 'Add selected';
+}
+function browse() {
+  const term = search.value.trim().toLowerCase();
+  const ids = [...catalog.keys()].filter(id => matches(id, term));
+  byId('catalog-count').textContent = catalog.size ? ids.length+' matching channels' : catalogMessage;
+  results.replaceChildren();
+  results.scrollTop = 0;
+  let offset = 0;
+  function more() {
+    for (const id of ids.slice(offset, offset+50)) {
+      const label = document.createElement('label');
+      label.className = 'remove-unused';
+      const check = document.createElement('input');
+      check.type = 'checkbox';
+      check.checked = selected.has(id) || pending.has(id);
+      check.disabled = selected.has(id);
+      check.onchange = () => {
+        if (check.checked) pending.add(id); else pending.delete(id);
+        updateSelection();
+      };
+      label.append(check, station(id));
+      if (check.disabled) label.append(element('small', 'In lineup'));
+      results.append(label);
+    }
+    offset += 50;
+    if (offset < ids.length) {
+      const next = element('button', 'Show more channels');
+      next.type = 'button';
+      next.onclick = () => { next.remove(); more(); };
+      results.append(next);
+    }
+  }
+  more();
+}
+byId('browse-channels').onclick = () => {
+  pending.clear();
+  search.value = '';
+  updateSelection();
+  browse();
+  picker.showModal();
+  if (!catalog.size) loadCatalog();
+};
+search.oninput = browse;
+byId('cancel-picker').onclick = () => picker.close();
+add.onclick = () => {
+  for (const id of pending) selected.add(id);
+  filter.value = '';
+  renderLineup();
+  picker.close();
+};
+filter.form.addEventListener('keydown', event => {
+  if (event.key === 'Enter' && event.target.type === 'search') event.preventDefault();
+});
+async function loadCatalog() {
+  if (loading) return;
+  loading = true;
+  try {
+    const response = await fetch('./catalog.json');
+    if (!response.ok) throw Error();
+    catalog = new Map(Object.entries(await response.json()).sort((a,b) => a[1].localeCompare(b[1], undefined, {numeric:true})));
+    catalogMessage = 'No channels available. Check your XMLTV connection and refresh the guide.';
+    renderLineup();
+  } catch {
+    catalogMessage = 'Could not load the guide. Reopen the picker to retry.';
+  }
+  loading = false;
+  if (picker.open) browse();
+}
+loadCatalog();
 {% if configured('silo') %}
 (async()=>{
  try{
@@ -35,55 +180,3 @@ manual.onchange=sourceSelect.onchange=showChannels;
  }catch{playlistStatus.textContent='Unable to read Silo playlists. Check that the Silo key has TV administrator access.'}
 })();
 {% endif %}
-function checkRemoval(){
- const selected=new Set(ids.value.split(',').map(id=>id.trim()).filter(Boolean));
- const checked=new Set([...manual.querySelectorAll('input:checked')].map(input=>input.value));
- manual.replaceChildren();
- for(const id of selected){
-  const row=document.createElement('div'),label=document.createElement('label'),input=document.createElement('input');
-  label.className='remove-unused';
-  input.type='checkbox';input.name='request_channel';input.value=id;input.checked=checked.has(id);
-  input.setAttribute('aria-label','Allow automatic requests for '+id);
-  label.append(input,id);
-  const remove=document.createElement('button');
-  remove.type='button';remove.textContent='Remove';
-  remove.setAttribute('aria-label','Remove '+id);
-  remove.onclick=event=>{
-   event.preventDefault();
-   ids.value=ids.value.split(',').map(s=>s.trim()).filter(s=>s!==id).join(', ');
-   checkRemoval();search.oninput();
-  };
-  row.append(label,document.createElement('small'),remove);
-  manual.append(row);
- }
- showChannels();
- const removed=originalChannels.filter(id=>!selected.has(id));
- const scope=JSON.stringify(removed);
- if(removal.dataset.scope!==scope)clean.checked=false;
- removal.dataset.scope=scope;
- removal.hidden=clean.disabled=!removed.length;
-}
-ids.addEventListener('input',()=>{checkRemoval();search.oninput()});
-ids.form.addEventListener('submit',event=>{
- if(!ids.value.split(',').some(id=>id.trim())){
-  event.preventDefault();search.focus();notifyUser('Select at least one guide channel.');
- }
-});
-checkRemoval();
-let catalog;
-search.oninput=async()=>{
- try{
- catalog??=Object.entries(await (await fetch('./catalog.json')).json());
- const term=search.value.trim().toLowerCase();
- results.replaceChildren();
- if(!term)return;
- for(const [id,name] of catalog.filter(pair=>pair.join(' ').toLowerCase().includes(term)).slice(0,12)){
- const btn=document.createElement('button');btn.type='button';
- const selected=new Set(ids.value.split(',').map(x=>x.trim()).filter(Boolean));
- btn.textContent=(selected.has(id)?'Remove ':'Add ')+name+' · '+id;
- btn.onclick=()=>{if(selected.has(id))selected.delete(id);else selected.add(id);ids.value=[...selected].join(', ');checkRemoval();search.oninput()};
- results.append(btn,' ');
- }
- if(!results.children.length)results.textContent='No channels found';
- }catch{results.textContent='Channel list unavailable'}
-};
