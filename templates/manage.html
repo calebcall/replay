@@ -62,7 +62,7 @@ lookup.oninput=()=>{
 <label>XMLTV channel IDs, comma separated<input id="channels" name="channels" required value="{{cfg.channels|join(', ')}}"></label>
 </div></section>
 <section id="providers" class="setting"><div><h2>Request providers</h2><p>Manage connections in <a href="./providers">Providers</a>. Seerr requests entire seasons. Sonarr targets individual episodes. Replay never deletes Seerr media.</p></div><div>
-<div class="fields">{% for k,opts in options.items() %}<label>{{'TV shows' if k=='series' else 'Movies'}}<select name="{{k}}">{% for opt in opts %}<option value="{{opt}}" {{'disabled' if opt=="silo" and not silo_ready}} {{'selected' if cfg[k]==opt}}>{{opt|capitalize}}</option>{% endfor %}</select></label>{% endfor %}</div>
+<div class="fields">{% for k,opts in options.items() %}<label>{{'TV shows' if k=='series' else 'Movies'}}<select name="{{k}}">{% for opt in opts %}<option value="{{opt}}" {{'disabled' if opt!="off" and not configured(opt)}} {{'selected' if cfg[k]==opt and (opt=='off' or configured(opt))}}>{{opt|capitalize}}</option>{% endfor %}</select></label>{% endfor %}</div>
 {% for provider,status in report.get('providers',{}).items() %}<div class="line"><b>{{provider|capitalize}}</b><small>{{status}}</small></div>{% endfor %}
 </div></section>
 <section class="setting"><div><h2>Request limits</h2></div><div>

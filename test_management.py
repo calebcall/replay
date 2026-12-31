@@ -65,7 +65,14 @@ class Management(TestCase):
         http = signed_in()
         self.assertEqual(http.get("/manage").status_code, 200)
         self.assertEqual(http.post("/manage").status_code, 403)
-        data = dict(self.cfg, csrf=token(http), channels="b,c", mapping="{}")
+        data = dict(
+            self.cfg,
+            csrf=token(http),
+            channels="b,c",
+            mapping="{}",
+            series="off",
+            movie="off",
+        )
         self.assertEqual(
             http.post("/manage", data=dict(data, grace=-5)).status_code, 400
         )

@@ -82,8 +82,8 @@ updateMode();
 <div><h2>Matching and automation</h2><p>Automatic requests use your chosen providers, approved titles and limits. Cleanup only removes verified Replay files after their last airing, the grace period and two complete scans at least an hour apart.</p></div>
 <form method="post" action="./operation">
 <input type="hidden" name="csrf" value="{{session.csrf}}">
-<div class="field-help"><label>Match guide listings against<select name="match"><option value="files">Mounted library files</option><option value="silo" {{'disabled' if not silo_ready}} {{'selected' if match=='silo'}}>Silo API</option></select></label>
-{% if not silo_ready %}<p><a href="./providers#silo">Connect Silo</a> with its server URL and API key to enable API matching.</p>{% endif %}</div>
+<div class="field-help"><label>Match guide listings against<select name="match"><option value="files">Mounted library files</option><option value="silo" {{'disabled' if not configured("silo")}} {{'selected' if match=='silo'}}>Silo API</option></select></label>
+{% if not configured("silo") %}<p><a href="./providers#silo">Connect Silo</a> with its server URL and API key to enable API matching.</p>{% endif %}</div>
 <label>Automatic requests<select name="AUTO_REQUEST"><option value="false">Off · manual requests only</option><option value="true" {{'selected' if auto}}>On · submit approved requests</option></select></label>
 <div class="field-help"><label>Automatic cleanup<select name="AUTO_CLEANUP">
 <option value="false">Off · dry run</option>

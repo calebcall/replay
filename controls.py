@@ -9,6 +9,7 @@ from flask import abort, flash, redirect, render_template, request
 import access
 import connections
 import filler
+import integrations
 import manager
 import providers
 import title_lookup
@@ -195,15 +196,20 @@ def register(app):
                             400,
                             "Check the numeric limits, provider choices and ID mappings.",
                         )
-                    if "silo" in (new["series"], new["movie"]) and not (
-                        connections.get("SILO_URL") and connections.get("SILO_KEY")
-                    ):
-                        abort(
-                            400,
-                            "Connect Silo under Providers before choosing it for requests.",
-                        )
-                    db.execute("UPDATE jobs SET candidate=0")
-                    manager.save(db, "config", new)
+                    with integrations.lock:
+                        if connections.stale():
+                            abort(
+                                409,
+                                "Connections changed. Reload Settings and try again.",
+                            )
+                        for name in (new["series"], new["movie"]):
+                            if name != "off" and not integrations.configured(name):
+                                abort(
+                                    400,
+                                    f"Connect {integrations.NAMES[name]} under Providers before choosing it for requests.",
+                                )
+                        db.execute("UPDATE jobs SET candidate=0")
+                        manager.save(db, "config", new)
                     flash("Settings saved. Guide refresh queued.")
                 wake.set()
                 return redirect(
@@ -231,9 +237,7 @@ def register(app):
                 cfg=cfg,
                 options=manager.OPTIONS,
                 limits=manager.LIMITS,
-                silo_ready=bool(
-                    connections.get("SILO_URL") and connections.get("SILO_KEY")
-                ),
+                configured=integrations.configured,
                 approvals=title_lookup.approvals(cfg, matches),
                 mapping=json.dumps(cfg["mapping"], indent=2),
                 report=report,

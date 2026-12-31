@@ -52,6 +52,48 @@ class ProviderTests(TestCase):
     def post(self, **kw):
         return self.client.post("/providers", data=dict(self.data, **kw))
 
+    def test_request_providers_require_saved_connections(self):
+        form = dict(
+            manager.DEFAULT, csrf=token(self.client), channels="a", mapping="{}"
+        )
+        for provider, count in (
+            ("sonarr", 1),
+            ("radarr", 1),
+            ("silo", 3),
+            ("seerr", 2),
+        ):
+            url, key = integrations.keys(provider)[:2]
+            disabled = f'value="{provider}" disabled'.encode()
+            with self.subTest(provider=provider), patch.dict(connections.current):
+                connections.current[url] = "http://example"
+                connections.current.pop(key, None)
+                html = self.client.get("/settings").data
+                self.assertEqual(html.count(disabled), count)
+                self.assertNotIn(b'value="off" disabled', html)
+                for kind, choices in manager.OPTIONS.items():
+                    if provider in choices:
+                        data = {**form, kind: provider}
+                        self.assertEqual(
+                            self.client.post("/manage", data=data).status_code, 400
+                        )
+                connections.current[key] = "test-key"
+                connections.current.pop(url)
+                self.assertEqual(
+                    self.client.get("/settings").data.count(disabled), count
+                )
+                connections.current[url] = "http://example"
+                self.assertNotIn(disabled, self.client.get("/settings").data)
+                self.assertEqual(
+                    self.client.post("/manage", data=data).status_code, 303
+                )
+                self.assertEqual(
+                    self.post(provider=provider, action="remove").status_code, 409
+                )
+                self.assertEqual(
+                    self.client.post("/manage", data=form).status_code, 303
+                )
+        self.get.assert_not_called()
+
     def test_discovery_and_storage(self):
         self.assertNotIn(b"old-private-key", self.client.get("/providers").data)
         self.assertEqual(self.post().json["roots"], ["/TV"])

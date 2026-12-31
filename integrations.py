@@ -77,12 +77,7 @@ def restore():
             "match=" + connections.get("MATCH_MODE", "files"),
             "channels=" + str(len(settings["channels"])),
             "interval=" + str(manager.load(db, "refresh_seconds", 1800)),
-            "providers="
-            + ",".join(
-                name
-                for name in NAMES
-                if all(connections.get(k) for k in keys(name)[:2])
-            ),
+            "providers=" + ",".join(name for name in NAMES if configured(name)),
             "shared="
             + ",".join(
                 name
@@ -115,6 +110,11 @@ def keys(name):
     if name == "silo":
         keys.append("PROFILE_ID")
     return keys
+
+
+def configured(name):
+    """Use the same saved connection criteria for provider status and selection."""
+    return all((connections.get(field) or "").strip() for field in keys(name)[:2])
 
 
 def proposal(name, form):
@@ -236,14 +236,15 @@ def save(name, changes, quality=None, interval=None, options=None, *, account=No
         db.execute("BEGIN IMMEDIATE")
         if connections.stale():
             raise ValueError("Settings changed. Reload before saving.")
-        if name == "silo" and not changes:
+        if name in NAMES and not changes:
             cfg = manager.settings(db)
-            if connections.get("MATCH_MODE") == "silo" or "silo" in (
-                cfg["series"],
-                cfg["movie"],
-            ):
+            if name == "silo" and connections.get("MATCH_MODE") == "silo":
                 raise providers.Hold(
-                    "Switch matching and request providers away from Silo before disconnecting it."
+                    "Switch matching away from Silo before disconnecting it."
+                )
+            if name in (cfg["series"], cfg["movie"]):
+                raise providers.Hold(
+                    f"Change the request provider in Settings before disconnecting {NAMES[name]}."
                 )
         settings = connections.current.copy()
         for k in keys(name):
@@ -297,9 +298,7 @@ def register(app, wake):
         match = request.form.get("match")
         if match not in ("files", "silo"):
             abort(400)
-        if match == "silo" and not (
-            connections.get("SILO_URL") and connections.get("SILO_KEY")
-        ):
+        if match == "silo" and not configured("silo"):
             abort(400, "Connect Silo under Providers before using API matching.")
         values = {"MATCH_MODE": match}
         for field in ("AUTO_REQUEST", "AUTO_CLEANUP"):
@@ -413,9 +412,7 @@ def register(app, wake):
                     id=name,
                     title=title,
                     url=url if name != "xmltv" else "",
-                    configured=bool(
-                        url and (name == "xmltv" or connections.get(fields[1]))
-                    ),
+                    configured=configured(name),
                     saved=bool(url),
                     root=connections.get(name.upper() + "_ROOT", ""),
                     quality=cfg.get(QUALITY.get(name)),
