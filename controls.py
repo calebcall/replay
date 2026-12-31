@@ -238,7 +238,6 @@ def register(app):
                 options=manager.OPTIONS,
                 limits=manager.LIMITS,
                 configured=integrations.configured,
-                approvals=title_lookup.approvals(cfg, matches),
                 mapping=json.dumps(cfg["mapping"], indent=2),
                 report=report,
                 jobs=jobs,

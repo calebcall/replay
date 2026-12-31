@@ -1,5 +1,6 @@
 import json
 import tempfile
+import threading
 import time
 from pathlib import Path
 from unittest import TestCase
@@ -70,18 +71,98 @@ class TitleTests(TestCase):
                 dict(title="Film", year=2024, tmdbId=2),
             ],
         ]
-        with patch.object(title_lookup.pending, "wait"):
-            title_lookup.scan(self.db, self.jobs)
-            title_lookup.scan(self.db, self.jobs)
+        cancel = threading.Event()
+        with patch.object(cancel, "wait"):
+            title_lookup.scan(self.db, self.jobs, cancel)
+            title_lookup.scan(self.db, self.jobs, cancel)
         self.assertEqual(self.search.call_count, 2)
         self.assertEqual(self.search.call_args_list[0].kwargs["term"], "Example")
         self.assertEqual(title_lookup.selected(self.db, self.jobs[1])["id"], 7)
         self.assertEqual(title_lookup.selected(self.db, self.jobs[2])["id"], 2)
+        self.search.side_effect = [
+            [
+                dict(
+                    title="EXAMPLE", tvdbId=7, year=2012, seasons=[dict(seasonNumber=2)]
+                )
+            ],
+            [dict(title="Film", year=2024, tmdbId=2)],
+        ]
+        manager.automatic(self.db, self.cfg, self.now, self.jobs)
+        manager.automatic(self.db, self.cfg, self.now, self.jobs)
+        self.assertEqual(
+            [
+                (c.args[0]["external"], c.args[0]["episode"])
+                for c in self.submit.call_args_list
+            ],
+            [(7, 3), (7, 4), (2, 0)],
+        )
+        self.assertEqual(manager.settings(self.db)["mapping"], {})
+        self.assertNotIn(b"Approved titles", self.client.get("/settings").data)
+
+    def test_incompatible_season_existing_series_and_ambiguous_movie(self):
+        hit = dict(title="Example", tvdbId=7, year=1995, seasons=[dict(seasonNumber=1)])
+        self.search.return_value = [hit]
+        title_lookup.lookup(self.db, self.jobs[0])
+        self.search.return_value = [
+            dict(title="Film", year=2024, tmdbId=i) for i in (1, 2)
+        ]
+        title_lookup.lookup(self.db, self.jobs[2])
+        self.search.return_value = [hit]
+        self.refresh()
+        hit.update(id=51, seasons=[dict(seasonNumber=2)])
         self.refresh()
         self.submit.assert_not_called()
-        self.assertEqual(manager.settings(self.db)["mapping"], {})
-        self.assertIn("Sonarr · Matched".encode(), self.client.get("/requests").data)
-        self.assertIn(b'data-field="tvdb"', self.client.get("/settings").data)
+        self.assertFalse(self.db.execute("SELECT 1 FROM jobs").fetchone())
+
+    def test_automatic_requires_enabled_valid_scan_and_respects_limit(self):
+        hit = dict(title="Example", tvdbId=7, seasons=[dict(seasonNumber=2)])
+        self.search.return_value = [hit]
+        title_lookup.lookup(self.db, self.jobs[0])
+        with patch.dict(connections.current, AUTO_REQUEST="false"):
+            self.refresh()
+        manager.run(
+            self.db, {"a": {"slots": [self.slot]}}, self.cfg, self.now, valid=False
+        )
+        self.submit.assert_not_called()
+        self.cfg["daily"] = 1
+        manager.save(self.db, "config", self.cfg)
+        self.refresh()
+        self.submit.assert_called_once()
+
+    def test_manual_request_during_lookup_prevents_duplicate(self):
+        hit = dict(title="Example", tvdbId=7, seasons=[dict(seasonNumber=2)])
+        self.search.return_value = [hit]
+        j = self.jobs[0]
+        title_lookup.lookup(self.db, j)
+
+        def concurrent_request(*args, **kwargs):
+            manager.submit_proposals(self.db, self.cfg, self.now, [dict(j, external=7)])
+            return [hit]
+
+        self.search.side_effect = concurrent_request
+        manager.automatic(self.db, self.cfg, self.now, [j])
+        self.submit.assert_called_once()
+        self.assertFalse(self.db.in_transaction)
+
+    def test_silo_uses_resolved_requestable_season(self):
+        j = dict(self.jobs[0], provider="silo", episode=0)
+        with patch.object(providers, "Silo") as silo:
+            silo.return_value.resolve.side_effect = lambda slot: slot.update(
+                status="Proposed", tmdb=123
+            )
+            self.assertEqual(title_lookup.automatic_id(self.db, j, {}), 123)
+            self.assertEqual(silo.return_value.resolve.call_args.args[0]["episode"], 3)
+
+    def test_seerr_movie_requires_unique_year_and_availability(self):
+        j = dict(self.jobs[2], provider="seerr")
+        hits = [
+            dict(mediaType="movie", id=i, title="Film", releaseDate="2024-01-01")
+            for i in (1, 2)
+        ]
+        self.search.return_value = dict(results=hits, totalPages=1)
+        self.assertIsNone(title_lookup.automatic_id(self.db, j, {}))
+        self.search.side_effect = [dict(results=hits[:1], totalPages=1), hits[0]]
+        self.assertEqual(title_lookup.automatic_id(self.db, j, {}), 1)
 
     def test_full_title_beats_regional_editions_and_spinoffs(self):
         self.slot.update(title="Impractical Jokers", season=12, episode=5)

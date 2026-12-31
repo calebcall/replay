@@ -712,8 +712,7 @@ dialog form button,
   gap: 32px;
 }
 .setting > div:first-child,
-.field-help,
-.approval-list {
+.field-help {
   display: grid;
   gap: var(--text-gap);
 }
@@ -1219,23 +1218,6 @@ button[aria-busy="true"]::after {
 .title-match button:disabled {
   opacity: 0.55;
   cursor: not-allowed;
-}
-.admin .approval-list {
-  max-height: 260px;
-  overflow: auto;
-  margin: 0;
-}
-.admin .approval-list label {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  cursor: pointer;
-  overflow-wrap: anywhere;
-}
-.admin .approval-list input {
-  width: auto;
-  margin: 0;
-  flex: none;
 }
 .line details[open] {
   min-width: 0;

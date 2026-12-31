@@ -106,12 +106,21 @@ def refresh():
                     catalog_pool.load(result, rules),
                 )
             with closing(manager.connect()) as db:
-                manager.run(db, result, cfg, now, not failures)
+                proposals = manager.run(
+                    db, result, cfg, now, not failures, defer_requests=True
+                )
             active_hours = cfg["hours"]
             with closing(manager.connect()) as db:
                 filler.apply(result, filler.settings(db))
             snapshot, updated, problem = result, int(time.time()), ""
-            title_lookup.pending.set()
+            if proposals:
+                try:
+                    with closing(manager.connect()) as db:
+                        title_lookup.scan(db, proposals, controls.wake)
+                        if not controls.wake.is_set():
+                            manager.automatic(db, cfg, int(time.time()), proposals)
+                except Exception:
+                    logging.exception("Could not process Replay requests")
         except Exception as exc:
             problem = type(exc).__name__
             if isinstance(exc, requests.HTTPError):
@@ -492,9 +501,6 @@ def live(key):
 if __name__ == "__main__":
     integrations.restore()
     access.restore_sessions(app)
-    threading.Thread(
-        target=title_lookup.worker, args=(manager.connect, manager.load), daemon=True
-    ).start()
     threading.Thread(target=refresh, daemon=True).start()
     serve(
         app,

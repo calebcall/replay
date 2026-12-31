@@ -257,6 +257,12 @@ def reconcile(db, slots, cfg, now, healthy, pending_only=False):
                 .get(job["label"], {})
                 .get("tvdb" if job["provider"] == "sonarr" else "tmdb")
             )
+            if (
+                approved is None
+                and job["provider"] in title_lookup.ARR
+                and not (once and once["once_only"])
+            ):
+                approved = (title_lookup.selected(db, job) or {}).get("id")
             reason = ""
             if job["pinned"]:
                 reason = "Keep forever"
@@ -316,7 +322,7 @@ def reconcile(db, slots, cfg, now, healthy, pending_only=False):
             update_job(db, jid, reason="Check provider", candidate=0)
 
 
-def run(db, result, cfg, now, valid=True):
+def run(db, result, cfg, now, valid=True, *, defer_requests=False):
     slots = [s for ch in result.values() for s in ch["slots"]]
     healthy = valid and complete(result, cfg, now)
     # An unsuccessful scan invalidates any earlier removal confirmation.
@@ -364,9 +370,16 @@ def run(db, result, cfg, now, valid=True):
             "providers": providers.provider_status(cfg),
         },
     )
-    if not valid or not cfg["channels"] or connections.get("AUTO_REQUEST") != "true":
+    if not valid or not cfg["channels"]:
         return
-    submit_proposals(db, cfg, now, proposals)
+    if not defer_requests:
+        automatic(db, cfg, now, proposals)
+    return proposals
+
+
+def automatic(db, cfg, now, proposals):
+    if connections.get("AUTO_REQUEST") == "true":
+        submit_proposals(db, cfg, now, proposals, automatic=True)
 
 
 def request_once(db, key, tid):
@@ -450,8 +463,51 @@ def request_once(db, key, tid):
         raise providers.Hold("Already requested, settings changed or limit reached")
 
 
-def submit_proposals(db, cfg, now, proposals):
+def at_limit(db, cfg, now):
+    return (
+        db.execute(
+            "SELECT count(*) FROM jobs WHERE created>=?", (now // 86400 * 86400,)
+        ).fetchone()[0]
+        >= cfg["daily"]
+        or db.execute("SELECT coalesce(sum(size),0) FROM jobs").fetchone()[0]
+        >= cfg["budget"] * 10**9
+    )
+
+
+def duplicate(db, j):
+    return db.execute(
+        "SELECT 1 FROM jobs WHERE label=? AND season=? AND (episode=0 OR episode=? OR ?=0) AND state!='Removed'",
+        (j["label"], j["season"], j["episode"], j["episode"]),
+    ).fetchone()
+
+
+def submit_proposals(db, cfg, now, proposals, *, automatic=False):
+    cache = {}
+    offline = set()
     for j in proposals:
+        p = j["provider"]
+        if p == "off" or p in offline or j["last_end"] <= time.time():
+            continue
+        if connections.stale() or settings(db) != cfg:
+            return
+        if at_limit(db, cfg, now):
+            break
+        if duplicate(db, j):
+            continue
+        resolved = not j["external"]
+        if not j["external"]:
+            if not automatic:
+                continue
+            try:
+                tid = title_lookup.automatic_id(db, j, cache)
+            except requests.RequestException:
+                offline.add(p)
+                continue
+            except (providers.Hold, KeyError, TypeError, ValueError, AttributeError):
+                continue
+            if not tid or connections.stale() or settings(db) != cfg:
+                continue
+            j = dict(j, external=tid)
         if (DATA / "requests.db").exists() and j["provider"] == "silo":
             legacy = sqlite3.connect(DATA / "requests.db")
             try:
@@ -462,27 +518,24 @@ def submit_proposals(db, cfg, now, proposals):
                     continue
             finally:
                 legacy.close()
-        if not j["external"] or j["provider"] == "off" or j["last_end"] <= time.time():
-            continue
-        if connections.stale() or settings(db) != cfg:
-            return
-        if (
-            db.execute(
-                "SELECT count(*) FROM jobs WHERE created>=?", (now // 86400 * 86400,)
-            ).fetchone()[0]
-            >= cfg["daily"]
-        ):
-            break
-        if (
-            db.execute("SELECT coalesce(sum(size),0) FROM jobs").fetchone()[0]
-            >= cfg["budget"] * 10**9
-        ):
-            break
-        if db.execute(
-            "SELECT 1 FROM jobs WHERE label=? AND season=? AND (episode=0 OR episode=? OR ?=0) AND state!='Removed'",
-            (j["label"], j["season"], j["episode"], j["episode"]),
-        ).fetchone():
-            continue
+        if automatic:
+            # Manual requests and match edits can arrive during a remote lookup.
+            db.execute("BEGIN IMMEDIATE")
+            now = int(time.time())
+            if connections.stale() or settings(db) != cfg or at_limit(db, cfg, now):
+                db.rollback()
+                return
+            if (
+                duplicate(db, j)
+                or j["last_end"] <= now
+                or (
+                    resolved
+                    and p in title_lookup.ARR
+                    and (title_lookup.selected(db, j) or {}).get("id") != j["external"]
+                )
+            ):
+                db.rollback()
+                continue
         if (
             j["provider"] == "seerr"
             and db.execute(
@@ -490,6 +543,8 @@ def submit_proposals(db, cfg, now, proposals):
                 (j["kind"], j["external"], j["season"]),
             ).fetchone()
         ):
+            if automatic:
+                db.rollback()
             continue
         cols = "key,provider,external,label,title,kind,season,episode,year,last_end"
         cur = db.execute(

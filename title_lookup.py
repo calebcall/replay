@@ -1,10 +1,8 @@
-"""Read-only Arr searches. A title match is never an automatic request approval."""
+"""Read-only Arr searches. Resolve missing titles before automatic requests."""
 
 import json
 import logging
-import threading
 import time
-from contextlib import closing
 
 import requests
 
@@ -13,7 +11,6 @@ import providers
 from library import normalize
 
 ARR = {"sonarr": ("/series/lookup", "tvdbId"), "radarr": ("/movie/lookup", "tmdbId")}
-pending = threading.Event()
 
 
 def selected(db, j):
@@ -102,12 +99,12 @@ def choose(db, j, tid):
     return choice
 
 
-def scan(db, proposals):
+def scan(db, proposals, cancel):
     seen = set()
     offline = set()
     matched = 0
     for j in proposals:
-        if pending.is_set() or connections.stale():
+        if cancel.is_set() or connections.stale():
             break
         p = j["provider"]
         if (
@@ -126,7 +123,7 @@ def scan(db, proposals):
             if selected(db, j):
                 matched += 1
             if db.total_changes != before:
-                pending.wait(0.5)
+                cancel.wait(0.5)
         except (
             requests.RequestException,
             providers.Hold,
@@ -143,47 +140,70 @@ def scan(db, proposals):
     )
 
 
-def worker(connect, load):
-    while pending.wait():
-        pending.clear()
-        connections.snapshot()
-        try:
-            with closing(connect()) as db:
-                scan(db, load(db, "report", {}).get("proposals", []))
-        except Exception:
-            logging.exception("Could not refresh Replay title matches")
-
-
-def approvals(cfg, matches):
-    choices = {}
-    for (provider, label), row in matches.items():
-        if not row["choice"]:
-            continue
-        hit = json.loads(row["choice"])
-        field = "tvdb" if provider == "sonarr" else "tmdb"
-        name = hit["title"] + (f" ({hit['year']})" if hit.get("year") else "")
-        choices[label, field] = dict(
-            label=label,
-            field=field,
-            id=hit["id"],
-            title=name,
-            provider=provider.capitalize(),
-            approved=False,
-        )
-    for label, ids in cfg["mapping"].items():
-        for field, tid in ids.items():
-            choice = choices.get((label, field))
-            if choice and choice["id"] == tid:
-                choice["approved"] = True
-            else:
-                choices[label, field] = dict(
-                    label=label,
-                    field=field,
-                    id=tid,
-                    title=label.split(":", 1)[-1],
-                    provider=field.upper(),
-                    approved=True,
-                )
-    return sorted(
-        choices.values(), key=lambda c: (not c["approved"], c["title"].casefold())
-    )
+def automatic_id(db, j, cache):
+    """Only use an identified title with a compatible season or movie year."""
+    p = j["provider"]
+    series = j["kind"] == "series"
+    if series:
+        if not j["season"] or not j["source_episode"]:
+            return
+    elif not j["year"]:
+        return
+    if p == "silo":
+        if p not in cache:
+            cache[p] = providers.Silo()
+        slot = dict(j, episode=j["source_episode"])
+        cache[p].resolve(slot)
+        if slot.get("status") == "Proposed":
+            return slot["tmdb"]
+        return
+    if p == "seerr":
+        key = (p, j["label"])
+        if key not in cache:
+            page = providers.api(p, "GET", "/search", query=j["title"], page=1)
+            hits = {
+                hit["id"]
+                for hit in page["results"]
+                if hit["mediaType"] == ("tv" if series else "movie")
+                and (hit.get("name" if series else "title") or "").strip().casefold()
+                == j["title"].strip().casefold()
+                and (series or (hit.get("releaseDate") or "")[:4] == str(j["year"]))
+            }
+            cache[key] = (
+                hits.pop() if len(hits) == 1 and page["totalPages"] == 1 else None
+            )
+        tid = cache[key]
+        if type(tid) is int and tid > 0:
+            providers.seerr_payload(dict(j, external=tid))
+            return tid
+        return
+    match = selected(db, j)
+    if not match:
+        return
+    tid = match["id"]
+    route, field = ARR[p]
+    key = (p, tid)
+    if key not in cache:
+        hits = providers.api(p, "GET", route, term=f"{j['identifier']}:{tid}")
+        cache[key] = hits[0] if len(hits) == 1 else {}
+    hit = cache[key]
+    if (
+        hit.get(field) != tid
+        or hit.get("title", "").casefold() != match["title"].casefold()
+        or (match.get("year") and match["year"] != hit.get("year"))
+    ):
+        return
+    if series:
+        if not any(s["seasonNumber"] == j["season"] for s in hit.get("seasons", [])):
+            return
+    elif hit.get("year") != j["year"]:
+        return
+    if (
+        hit.get("id")
+        and not db.execute(
+            "SELECT 1 FROM parents WHERE provider=? AND external=? AND remote=?",
+            (p, tid, hit["id"]),
+        ).fetchone()
+    ):
+        return
+    return tid

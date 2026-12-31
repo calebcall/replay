@@ -26,7 +26,7 @@
 <p>Repeated airings are grouped. Check each title before submitting a request.</p>
 <div id="missing">
 {% for j in report.proposals %}<div class="line"><div>{{j.title}} {% if j.season %}<b>S{{j.season}}{{' E'~j.episode if j.episode}}</b>{% else %}{{j.year}}{% endif %}<br><small>Next slot · <time data-t="{{j.start}}"></time></small></div>{% set arr=j.provider in ['sonarr','radarr'] %}
-<em>{{'Provider off' if j.provider=='off' else j.provider|capitalize~' · '~('Approved' if j.external else 'Matched' if j.matched else 'Choose match' if j.found else 'No match' if j.found is defined else 'Search by title' if arr else 'Needs TMDB ID')}}</em>
+<em>{{'Provider off' if j.provider=='off' else j.provider|capitalize~' · '~('Mapped' if j.external else 'Matched' if j.matched else 'Choose match' if j.found else 'No match' if j.found is defined else 'Search by title' if arr else 'Needs TMDB ID')}}</em>
 {% if admin and ((j.provider=="sonarr" and j.episode) or (j.provider=="seerr" and (j.season or j.year)) or (j.provider=="radarr" and j.year)) %}
 <details {% if arr %}data-match="{{j.key}}" data-title="{{j.title}}" data-provider="{{j.provider}}"{% endif %}><summary>{{'Match title' if arr and not j.external and not j.matched else 'Request once'}}</summary>
 <form method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}">
@@ -68,24 +68,8 @@ lookup.oninput=()=>{
 <section class="setting"><div><h2>Request limits</h2></div><div>
 <div class="fields">{% for k,title in [('hours','Lookahead · hours'),('grace','Retention · hours'),('daily','Requests per UTC day'),('budget','Storage limit · GB')] %}<label>{{title}}<input name="{{k}}" type="number" required min="{{limits[k][0]}}" max="{{limits[k][1]}}" value="{{cfg[k]}}"></label>{% endfor %}</div>
 </div></section>
-<section class="setting" id="approvals"><div><h2>Approved titles</h2><p>Check titles to allow recurring requests when automatic requests are on. A series approval covers all upcoming episodes. Save below to apply.</p></div>
-<div><div class="approval-list">
-{% for item in approvals %}
-<label><input type="checkbox" data-label="{{item.label}}" data-field="{{item.field}}" value="{{item.id}}" {{'checked' if item.approved}}>{{item.title}} · {{item.provider}}</label>
-{% else %}<small>Match titles in <a href="./requests#missing">Missing media</a> to see them here.</small>{% endfor %}
-</div>
-<details><summary>Advanced mappings</summary><label>Approved titles · JSON<textarea name="mapping" rows="5">{{mapping}}</textarea></label></details></div></section>
-<script>
-const mapping=document.querySelector('[name=mapping]');
-document.querySelectorAll('.approval-list input').forEach(box=>box.onchange=()=>{
- try {
- const values=JSON.parse(mapping.value),{label,field}=box.dataset;
- if(box.checked){values[label]??={}; values[label][field]=Number(box.value)}
- else if(values[label]){delete values[label][field];if(!Object.keys(values[label]).length)delete values[label]}
- mapping.value=JSON.stringify(values,null,2);
- }catch{box.checked=!box.checked;mapping.closest('details').open=true;mapping.focus()}
-});
-</script>
+<section class="setting"><div><h2>Title matching</h2><p>Replay uses confident matches automatically when requests are on. Resolve uncertain matches in <a href="./requests#missing">Missing media</a>.</p></div>
+<details><summary>Advanced mappings</summary><label>Optional ID overrides · JSON<textarea name="mapping" rows="5">{{mapping}}</textarea></label></details></section>
 <div class="save">{% if admin %}<button>Save &amp; refresh</button>{% endif %}
 </div></form>
 {% if admin %}<section id="filler"><h2>Broadcast filler</h2>

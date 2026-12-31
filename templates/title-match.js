@@ -51,7 +51,7 @@ function matchTitle(form, key, title, provider) {
           (!("term" in params) ||
             (choices.length === 1 && choices[0].id === saved.id)));
       const note = saved
-        ? (data.approved ? "Approved · " : "Matched · ") + label(saved)
+        ? (data.approved ? "Mapped · " : "Matched · ") + label(saved)
         : "";
       status.textContent =
         options.hidden && !choices.length && !params.choice && !data.approved
@@ -61,7 +61,7 @@ function matchTitle(form, key, title, provider) {
       const row = form.closest(".line");
       if (row && saved) {
         row.querySelector("em").textContent =
-          name + " · " + (data.approved ? "Approved" : "Matched");
+          name + " · " + (data.approved ? "Mapped" : "Matched");
         row.querySelector("summary").textContent = "Request once";
       }
       if (params.choice) notifyUser("Match saved for " + title + ".");
