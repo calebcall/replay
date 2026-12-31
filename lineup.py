@@ -1,14 +1,16 @@
+import base64
 import gzip
 import io
 import json
 import os
 import re
+from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
 import requests
-from defusedxml.ElementTree import fromstring
+from defusedxml.ElementTree import iterparse
 
 import connections
 
@@ -16,26 +18,57 @@ env = os.environ
 DATA = Path(env.get("DATA_DIR", "data"))
 ROOT = Path(env.get("MEDIA_ROOT", "/media"))
 
-LIMIT = 128 * 1024**2
+LIMIT = 512 * 1024**2
+OVERLAP_SECONDS = 60
 
 
 def read_feed(source):
-    if source.startswith(("https://", "http://")):
-        with requests.get(source, stream=True, timeout=30) as r:
-            r.raise_for_status()
-            body = bytearray()
-            for chunk in r.iter_content(65536):
-                body.extend(chunk)
-                if len(body) > LIMIT:
+    """Yield one top-level element at a time, releasing parsed XML immediately."""
+    with ExitStack() as stack:
+        if source.startswith(("https://", "http://")):
+            response = stack.enter_context(
+                requests.get(source, stream=True, timeout=30)
+            )
+            response.raise_for_status()
+            response.raw.decode_content = True
+            # BufferedReader must be able to read EOF after urllib3 releases the socket.
+            response.raw.auto_close = False
+            stream = stack.enter_context(io.BufferedReader(response.raw))
+        else:
+            stream = stack.enter_context(open(source, "rb"))
+        if stream.peek(2).startswith(b"\x1f\x8b"):
+            stream = stack.enter_context(gzip.GzipFile(fileobj=stream))
+
+        class Bounded:
+            total = 0
+
+            def read(self, size):
+                chunk = stream.read(size)
+                self.total += len(chunk)
+                if self.total > LIMIT:
                     raise ValueError("guide too large")
-    else:
-        with open(source, "rb") as f:
-            body = f.read(LIMIT + 1)
-    if body.startswith(b"\x1f\x8b"):
-        body = gzip.GzipFile(fileobj=io.BytesIO(body)).read(LIMIT + 1)
-    if len(body) > LIMIT:
-        raise ValueError("guide too large")
-    return fromstring(bytes(body))
+                return chunk
+
+        events = iterparse(Bounded(), events=("start", "end"))
+        _, root = next(events)
+        if root.tag != "tv":
+            raise ValueError("Expected XMLTV")
+        depth = 0
+        for event, element in events:
+            if event == "start":
+                depth += 1
+            else:
+                if depth == 1:
+                    yield element
+                    root.remove(element)
+                    element.clear()
+                depth -= 1
+
+
+def channel_path(key):
+    if re.fullmatch(r"[\w.:()+-]+", key):
+        return key
+    return "~" + base64.urlsafe_b64encode(key.encode()).decode().rstrip("=")
 
 
 def stamp(s):
@@ -57,8 +90,8 @@ def identify(p):
             )
             if m:
                 return "series", int(m[1]) + 1, int(m[2]) + 1
-        if n.get("system") == "onscreen":
-            m = re.fullmatch(r"S(\d+)\s*E(\d+)", val, re.IGNORECASE)
+        if n.get("system", "").lower() in ("onscreen", "sxxexx"):
+            m = re.fullmatch(r"S(\d+)(?:/\d+)?\s*E(\d+)(?:/\d+)?", val, re.IGNORECASE)
             if m and min(map(int, m.groups())) > 0:
                 return "series", int(m[1]), int(m[2])
     if any(
@@ -69,23 +102,36 @@ def identify(p):
     return "", 0, 0
 
 
-def parse(root, now, channels, hours=48):
+def parse(root, now, channels, hours=48, *, catalog=None, stats=None):
     schedule = {}
-    for c in root.findall("channel"):
-        key = c.get("id", "")
-        if re.fullmatch(r"[\w.:()+-]+", key) and (not channels or key in channels):
-            icon = c.find("icon")
+    listings = {}
+    declared = set()
+    for p in root:
+        if p.tag == "channel":
+            key = p.get("id", "")
+            declared.add(key)
+            if not re.fullmatch(r"[\w.:()+&/ -]+", key) or key != key.strip():
+                continue
+            name = " ".join(p.findtext("display-name", key).split()) or key
+            if catalog is not None:
+                catalog[key] = name
+            if channels is not None and key not in channels:
+                continue
+            icon = p.find("icon")
             logo = icon.get("src", "") if icon is not None else ""
             schedule[key] = dict(
                 logo=re.sub("^http:", "https:", logo)
                 if logo.startswith(("http://", "https://"))
                 else "",
-                name=" ".join(c.findtext("display-name", key).split()),
-                slots=[],
+                name=name,
             )
-    for p in root.findall("programme"):
+            continue
+        if p.tag != "programme":
+            continue
+        if stats is not None:
+            stats["programs"] = stats.get("programs", 0) + 1
         key = p.get("channel")
-        if key not in schedule:
+        if channels is not None and key not in channels:
             continue
         try:
             start, end = stamp(p.get("start", "")), stamp(p.get("stop", ""))
@@ -94,8 +140,19 @@ def parse(root, now, channels, hours=48):
         if end <= max(now, start) or start > now + hours * 3600:
             continue
         kind, season, episode = identify(p)
+        slots = listings.setdefault(key, [])
+        if stats is not None:
+            slots.append(
+                dict(
+                    start=start,
+                    end=end,
+                    kind=kind,
+                    title=bool(p.findtext("title", "").strip()),
+                )
+            )
+            continue
         year = p.findtext("date", "")[:4]
-        schedule[key]["slots"].append(
+        slots.append(
             dict(
                 start=start,
                 end=end,
@@ -124,11 +181,34 @@ def parse(root, now, channels, hours=48):
                 path=None,
             )
         )
-    for ch in schedule.values():
-        ch["slots"].sort(key=lambda s: s["start"])
-        if any(a["end"] > b["start"] for a, b in zip(ch["slots"], ch["slots"][1:])):
-            raise ValueError("overlapping programmes")
-    return {k: v for k, v in schedule.items() if v["slots"]}
+    result = {}
+    if stats is not None:
+        stats.update(total=len(declared), conflicts=0, adjusted=0)
+    for key, ch in schedule.items():
+        slots = listings.get(key)
+        if not slots:
+            continue
+        slots.sort(key=lambda s: s["start"])
+        for left, right in zip(slots, slots[1:]):
+            overlap = left["end"] - right["start"]
+            if overlap <= 0:
+                continue
+            if (
+                overlap <= OVERLAP_SECONDS
+                and left["start"] < right["start"]
+                and left["end"] < right["end"]
+            ):
+                left["end"] = right["start"]
+                if stats is not None:
+                    stats["adjusted"] += 1
+            elif stats is None:
+                raise ValueError("overlapping programs")
+            else:
+                stats["conflicts"] += 1
+                break
+        else:
+            result[key] = dict(ch, slots=slots)
+    return result
 
 
 def local_file(files):

@@ -24,7 +24,7 @@ import manager
 import preferences
 import title_lookup
 from library import Library, coverage, playback, schedule_alternates
-from lineup import DATA, Silo, env, parse, read_feed
+from lineup import DATA, Silo, channel_path, env, parse, read_feed
 
 app = Flask(__name__)
 access.register(app)
@@ -62,18 +62,15 @@ def refresh():
                 cfg = manager.settings(db)
                 rules = manager.load(db, "alternates", {})
                 interval = manager.load(db, "refresh_seconds", interval)
-            feed = read_feed(source)
-            catalog = {
-                c.get("id"): c.findtext("display-name", c.get("id"))
-                for c in feed.findall("channel")
-                if c.get("id")
-            }
-            result = (
-                parse(feed, now, set(cfg["channels"]), cfg["hours"])
-                if cfg["channels"]
-                else {}
+            available = {}
+            result = parse(
+                read_feed(source),
+                now,
+                set(cfg["channels"]),
+                cfg["hours"],
+                catalog=available,
             )
-            del feed
+            catalog = available
             if not cfg["channels"]:
                 snapshot, updated, problem = {}, now, ""
                 controls.wake.wait(interval)
@@ -206,6 +203,7 @@ def home():
         rows.append(
             dict(
                 key=key,
+                route=channel_path(key),
                 filler=ch.get("filler", "off"),
                 branding=ch.get("branding", "none"),
                 name=ch["name"],
@@ -249,8 +247,15 @@ def channels():
     return catalog
 
 
+def channel_key(route):
+    if route.startswith("~"):
+        return next((k for k in snapshot if channel_path(k) == route), None)
+    return route
+
+
 @app.get("/preview/<key>/<int:start>.mp4")
 def preview(key, start):
+    key = channel_key(key)
     channel = snapshot.get(key, {})
     slot = next((s for s in channel.get("slots", []) if s["start"] == start), None)
     if not slot or not playback(slot)["path"]:
@@ -308,7 +313,7 @@ def playlist():
     for key, ch in current.items():
         lines += [
             f'#EXTINF:-1 tvg-id="{key}" group-title="Replay",{ch["name"]}',
-            f"{base}/live/{key}.ts",
+            f"{base}/live/{channel_path(key)}.ts",
         ]
     return Response("\n".join(lines) + "\n", mimetype="audio/x-mpegurl")
 
@@ -527,6 +532,7 @@ def stream(key):
 
 @app.get("/live/<key>.ts")
 def live(key):
+    key = channel_key(key)
     if key not in snapshot:
         abort(404)
     if not capacity.acquire(False):

@@ -2,7 +2,9 @@
 
 import json
 import os
+import re
 import threading
+import time
 from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -12,12 +14,13 @@ import requests
 from cryptography.fernet import Fernet
 from defusedxml.common import DefusedXmlException
 from flask import abort, flash, jsonify, redirect, render_template, request
+from urllib3.exceptions import HTTPError as StreamError
 
 import connections
 import manager
 import migration
 import providers
-from lineup import read_feed
+from lineup import parse, read_feed
 
 NAMES = {
     "sonarr": "Sonarr",
@@ -162,13 +165,63 @@ def proposal(name, form):
     return changes
 
 
+def private_guide(url):
+    if not url or url.startswith("/app/config/"):
+        return False
+    parsed = urlsplit(url)
+    # Treat query strings, token-like segments and non-file endpoints as private.
+    return bool(
+        parsed.query
+        or not parsed.path.lower().endswith((".xml", ".xml.gz"))
+        or re.search(
+            r"(?i)(?:/|^)(?:token|key|api|user|password|private|auth)/|[a-f0-9]{16,}|[a-z0-9]{24,}|[%=]",
+            parsed.path,
+        )
+    )
+
+
+def guide_report(source):
+    now = int(time.time())
+    stats = {}
+    schedule = parse(read_feed(source), now, None, 48, stats=stats)
+    if not stats["total"] or not stats.get("programs"):
+        raise ValueError("Missing channels or programs")
+    full = sum(
+        manager.complete({key: ch}, {"channels": [key], "hours": 48}, now)
+        for key, ch in schedule.items()
+    )
+    total = identified = 0
+    for channel in schedule.values():
+        for slot in channel["slots"]:
+            total += 1
+            identified += bool(slot["kind"] and slot["title"])
+    message = (
+        f"{len(schedule):,} of {stats['total']:,} channels have usable listings. "
+        f"{full:,} cover the full 48 hours. "
+        f"Episode or movie metadata recognized for {identified:,} of {total:,} listings."
+    )
+    if stats["adjusted"]:
+        message += f" Trimmed {stats['adjusted']:,} minor overlaps."
+    if stats["conflicts"]:
+        message += (
+            f" Excluded {stats['conflicts']:,} channels with conflicting listings."
+        )
+    if total and not identified:
+        message += " No usable episode numbers or movie categories found."
+    return dict(
+        message=message,
+        warning=not identified or not full or bool(stats["conflicts"]),
+        channels=len(schedule),
+        complete=full,
+        identified=identified,
+        listings=total,
+        **stats,
+    )
+
+
 def discover(name, values):
     if name == "xmltv":
-        root = read_feed(values["XMLTV"])
-        count = len(root.findall("channel"))
-        if not count or root.find("programme") is None:
-            raise ValueError
-        return dict(message=f"Connected · {count} channels")
+        return guide_report(values["XMLTV"])
     url, key = (values[k] for k in keys(name)[:2])
     headers = {"X-Api-Key": key}
     if name == "silo":
@@ -331,6 +384,10 @@ def register(app, wake):
         if request.method == "POST":
             name = request.form.get("provider")
             action = request.form.get("action")
+            if name == "xmltv" and action == "reveal":
+                response = jsonify(url=connections.get("XMLTV", ""))
+                response.headers["Cache-Control"] = "no-store"
+                return response
             if name not in NAMES or action not in ("test", "save", "remove"):
                 abort(400)
             try:
@@ -380,6 +437,8 @@ def register(app, wake):
                 ParseError,
                 DefusedXmlException,
                 requests.RequestException,
+                StreamError,
+                EOFError,
                 ValueError,
                 KeyError,
                 TypeError,
@@ -387,6 +446,10 @@ def register(app, wake):
                 OSError,
             ) as exc:
                 message = "Check the address, credentials and provider selections."
+                if name == "xmltv":
+                    message = "Could not read the XMLTV guide. Check the URL, file format and refresh interval."
+                    if str(exc) == "guide too large":
+                        message = "The uncompressed XMLTV guide exceeds 512 MiB."
                 if str(exc) == "Tracked titles require migration":
                     message = "Tracked titles require migration before changing the server or root."
                 return jsonify(message=message), 400
@@ -407,11 +470,13 @@ def register(app, wake):
                 or not connections.get(fields[1])
             ):
                 options = {}
+            hidden = name == "xmltv" and private_guide(url)
             rows.append(
                 dict(
                     id=name,
                     title=title,
-                    url=url if name != "xmltv" else "",
+                    url="" if hidden else url,
+                    hidden=hidden,
                     configured=configured(name),
                     saved=bool(url),
                     root=connections.get(name.upper() + "_ROOT", ""),

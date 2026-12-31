@@ -7,8 +7,10 @@
 output{display:block;font-size:13px;overflow-wrap:anywhere}
 output[data-state=success]{color:#91dec5}
 output[data-state=error]{color:#ff9797}
-.remove-connection summary{display:inline-block;background:none;border:0;color:var(--quiet);padding:5px 0;text-decoration:underline;text-underline-offset:3px}
-.remove-connection button{background:#382327;color:#ffb9be;border-color:#80444a}
+.actions button[value=remove]{background:transparent;color:#ffadad;margin-left:auto}
+.guide-address{display:flex;gap:8px}
+.guide-address input{min-width:0;flex:1}
+output[data-state=warning]{color:#f3c784}
 button:disabled{cursor:wait;opacity:.6}
 </style><body>{% include 'nav.html' %}
 <main class="admin">
@@ -23,7 +25,11 @@ button:disabled{cursor:wait;opacity:.6}
 <form method="post" autocomplete="off"{% if row.quality and row.configured %} data-discover{% endif %}>
 <input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="provider" value="{{row.id}}">
 {% if row.id=='xmltv' %}
-<label>Guide URL or file in /app/config<input type="password" name="url" autocomplete="new-password" placeholder="{{'Leave blank to keep the current URL' if row.configured else 'https://'}}"></label>
+<label for="guide-url">Guide URL or file in /app/config</label>
+<div class="guide-address">
+<input id="guide-url" type="{{'password' if row.hidden else 'text'}}" name="url" value="{{row.url}}" autocomplete="off" spellcheck="false" placeholder="{{'Leave blank to keep the saved address' if row.hidden else 'https://'}}">
+<button type="button" data-reveal {{'hidden' if not row.hidden}}>Show</button>
+</div>
 <label>Refresh interval in seconds<input name="interval" type="number" min="60" max="86400" required value="{{interval}}"></label>
 {% else %}
 <label>Server URL<input type="url" name="url" value="{{row.url}}" placeholder="https://" required></label>
@@ -41,15 +47,8 @@ button:disabled{cursor:wait;opacity:.6}
 {% for id, name in row.profiles.items() if id != row.quality|string %}<option value="{{id}}">{{name}}</option>{% endfor %}
 </select></label></div>
 {% endif %}{% endif %}
-<div class="actions"><button value="test">Test connection</button><button value="save">Save</button></div>
+<div class="actions"><button value="test">Test connection</button><button value="save">Save</button>{% if row.saved %}<button value="remove" formnovalidate>Delete connection</button>{% endif %}</div>
 <output role="status"></output>
-{% if row.saved %}
-<details class="remove-connection">
-<summary>Manage saved connection</summary>
-<p>Removing the {{row.title}} connection deletes its saved settings and disconnects {{row.title}}.</p>
-<button value="remove" formnovalidate>Remove saved connection</button>
-</details>
-{% endif %}
 </form></section>
 {% endfor %}</main>
 <script>

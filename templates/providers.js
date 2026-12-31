@@ -38,6 +38,41 @@ for (const form of document.querySelectorAll(".setting form")) {
   }
   for (const field of ["url", "key"])
     form.elements[field]?.addEventListener("input", cancel);
+  const reveal = form.querySelector("[data-reveal]");
+  if (reveal) {
+    const input = form.elements.url;
+    const mask = (hidden) => {
+      input.type = hidden ? "password" : "text";
+      reveal.textContent = hidden ? "Show" : "Hide";
+    };
+    input.addEventListener("input", () => {
+      if (reveal.hidden && /[?%=]|[a-f0-9]{16,}|[a-z0-9]{24,}/i.test(input.value)) {
+        reveal.hidden = false;
+        mask(true);
+      }
+    });
+    reveal.onclick = async () => {
+      if (input.type === "text") return mask(true);
+      if (!input.value) {
+        reveal.disabled = true;
+        try {
+          const data = new FormData(form);
+          data.set("action", "reveal");
+          const response = await fetch("./providers", {method: "POST", body: data});
+          if (!response.ok) throw Error();
+          const result = await response.json();
+          if (input.value) return;
+          input.value = result.url;
+        } catch {
+          message("error", "Could not load the saved address. Reload and try again.");
+          return;
+        } finally {
+          reveal.disabled = false;
+        }
+      }
+      mask(false);
+    };
+  }
   async function submit(action, auto = false) {
     const testing = action === "test";
     pending?.abort();
@@ -88,7 +123,7 @@ for (const form of document.querySelectorAll(".setting form")) {
         );
         return;
       }
-      message("success", auto ? savedMessage : result.message);
+      message(result.warning ? "warning" : "success", auto ? savedMessage : result.message);
     } catch {
       if (controller.signal.aborted) return;
       cancel();
@@ -110,14 +145,10 @@ for (const form of document.querySelectorAll(".setting form")) {
   form.onsubmit = (event) => {
     event.preventDefault();
     const action = event.submitter?.value || "test";
-    if (
-      action === "remove" &&
-      !confirm(
-        form.querySelector(".remove-connection p").textContent +
-          "\n\nRemove saved connection?",
-      )
-    )
-      return;
+    if (action === "remove") {
+      const title = form.closest("section").querySelector("h2").textContent;
+      if (!confirm(`Delete the ${title} connection and its saved settings? This cannot be undone.`)) return;
+    }
     submit(action);
   };
   message("success", savedMessage);

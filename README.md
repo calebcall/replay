@@ -87,7 +87,7 @@ Open your `BASE_URL` in a browser and create an administrator account with a pas
 
 1. Open **Providers → XMLTV**.
 2. Enter your guide provider’s HTTP or HTTPS URL. For a local file, place it in the `config/` folder beside `compose.yaml` and enter `/app/config/guide.xml` or `/app/config/guide.xml.gz`.
-3. Select **Test connection**, then **Save**. The default refresh interval is 1,800 seconds (30 minutes).
+3. Select **Test connection**. Check the 48-hour coverage and the number of listings with usable episode or movie metadata, then select **Save**. The default refresh interval is 1,800 seconds (30 minutes).
 
 ![XMLTV connection form with the guide location and refresh interval](docs/images/xmltv.png)
 

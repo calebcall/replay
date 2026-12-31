@@ -110,13 +110,30 @@ class ProviderTests(TestCase):
         self.assertTrue(providers.is_shared("sonarr"))
         html = self.client.get("/providers").data
         self.assertNotIn(b"new-private-key", html)
-        self.assertIn(b'<details class="remove-connection">', html)
-        self.assertIn(b"disconnects Sonarr.", html)
+        self.assertNotIn(b"Manage saved connection", html)
+        self.assertIn(b"Delete connection", html)
         self.assertNotIn(b"Use deployment settings", html)
         self.assertIn(b'value="4">HD</option>', html)
         self.assertEqual(self.post(action="remove").status_code, 200)
         integrations.restore()
         self.assertIsNone(connections.get("SONARR_KEY"))
+
+    def test_xmltv_visibility(self):
+        for location in ("/app/config/tv.xml", "https://guide.test/tv.xml.gz"):
+            connections.current["XMLTV"] = location
+            self.assertIn(location.encode(), self.client.get("/providers").data)
+        secret = "https://guide.test/guide.xml?token=private"
+        connections.current["XMLTV"] = secret
+        page = self.client.get("/providers").data
+        self.assertNotIn(secret.encode(), page)
+        self.assertIn(b"data-reveal", page)
+        self.assertEqual(
+            self.post(provider="xmltv", action="reveal", csrf="").status_code, 403
+        )
+        response = self.post(provider="xmltv", action="reveal")
+        self.assertEqual(response.json["url"], secret)
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        self.assertEqual(self.post(action="reveal").status_code, 400)
 
     def test_secret_binding(self):
         self.assertEqual(self.post(url="http://another").status_code, 400)

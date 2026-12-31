@@ -36,7 +36,7 @@
 <div class="track axis"><div class="label">CHANNEL <span id="channelCount">{{rows|length}}</span></div><div class="lane" id="ticks"><strong id="clock"></strong></div></div>
 {% for row in rows %}
 <div class="track channel">
-<div class="label"><button class="station" title="{{row.name}} · {{(100*row.matched/(row.seconds or 1))|round|int}}% exact · Channel settings" data-id="{{row.key}}" data-name="{{row.name}}" data-fill="{{row.filler}}" data-branding="{{row.branding}}" data-rule="{{rules.get(row.key,'series')}}" data-live="./live/{{row.key}}.ts">
+<div class="label"><button class="station" title="{{row.name}} · {{(100*row.matched/(row.seconds or 1))|round|int}}% exact · Channel settings" data-id="{{row.key}}" data-name="{{row.name}}" data-fill="{{row.filler}}" data-branding="{{row.branding}}" data-rule="{{rules.get(row.key,'series')}}" data-live="./live/{{row.route}}.ts">
 <b aria-hidden="true">{{row.name[:3]|upper if row.name|length <= 3 else (row.name.split()[:2]|map(attribute=0)|join|upper)}}{% if row.logo %}<img loading="lazy" alt="" referrerpolicy="no-referrer" src="{{row.logo}}" onerror="this.remove()">{% endif %}</b><span>{{row.name}}</span></button>
 <button class="favorite" aria-label="Favorite {{row.name}}" aria-pressed="{{'true' if row.key in favorites else 'false'}}">{{star()}}</button></div>
 <div class="lane">
@@ -45,7 +45,7 @@
 {% set j=proposals.get((label(s),s.season,s.episode)) or (proposals.get((label(s),s.season,0)) if not s.path and s.status in ["No file match","Proposed"] else none) %}
 <button class="block {{state}}" data-state="{{state}}" data-kind="{{s.kind or 'other'}}" data-start="{{s.start}}" data-end="{{s.end}}" data-title="{{s.title}}" data-info="{{s.description|default('')}}" data-subtitle="{{s.subtitle|default('')}}" data-reason="{{s.status}}"
 data-number="{% if s.season %}S{{s.season}} E{{s.episode}}{% elif s.year %}{{s.year}}{% endif %}"
-{% if play.path %}data-preview="./preview/{{row.key}}/{{s.start}}.mp4"{% endif %}
+{% if play.path %}data-preview="./preview/{{row.route}}/{{s.start}}.mp4"{% endif %}
 {% if state=='sub' %}data-why="{{play.reason or ('Same series' if play.season and play.title==s.title else 'Channel rerun')}}" data-alt="{{play.title}}{% if play.season %} S{{play.season}} E{{play.episode}}{% elif play.year %} ({{play.year}}){% endif %}"{% endif %}
 {% if admin and j and j.provider in ['sonarr','radarr','seerr'] %}data-key="{{j.key}}" data-provider="{{j.provider}}" data-season="{{j.season}}" data-id="{{j.external or ''}}"{% endif %}>
 <span class="copy"><span class="programme">{{play.title}}{% if not play.season and play.year and s.kind=='movie' %} ({{play.year}}){% endif %}</span>
