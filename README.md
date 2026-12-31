@@ -1,4 +1,4 @@
-<h1>
+<h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/replay.png">
     <img src="docs/brand/replay-on-light.png" alt="Replay — Channel Surfing for Silo" width="428">
