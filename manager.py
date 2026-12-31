@@ -60,6 +60,7 @@ def connect():
         target INTEGER,started REAL,ended REAL);
     CREATE TABLE IF NOT EXISTS job_channels(job INTEGER,channel TEXT,last_end INTEGER,
         PRIMARY KEY(job,channel));
+    CREATE TABLE IF NOT EXISTS manual_cleanup(job INTEGER PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS channel_removals(job INTEGER PRIMARY KEY,removed_at INTEGER,skip_grace INTEGER);
     CREATE UNIQUE INDEX IF NOT EXISTS active_key ON jobs(key) WHERE state!='Removed';
     """)
@@ -187,6 +188,60 @@ def save_channels(db, cfg, new, skip_grace, now):
     db.execute("UPDATE jobs SET candidate=0")
     save(db, "config", new)
     return removed
+
+
+def cleanup_enabled(provider):
+    mode = connections.get("AUTO_CLEANUP")
+    return provider in ("sonarr", "radarr") and (
+        mode == "verified" or (mode == "true" and not providers.is_shared(provider))
+    )
+
+
+def cleanup_ready(cfg, report):
+    return bool(
+        cfg["channels"]
+        and report.get("healthy")
+        and report.get("selection") == cfg["channels"]
+        and not connections.stale()
+    )
+
+
+def can_expedite(job, now):
+    return (
+        job["state"] == "Managed"
+        and job["reason"] == "Grace period"
+        and not job["pinned"]
+        and job["last_end"] <= now
+        and job["file_id"]
+        and job["path"]
+        and job["identity"]
+        and not job["expedited"]
+        and cleanup_enabled(job["provider"])
+    )
+
+
+HISTORY = """SELECT j.*, m.job IS NOT NULL AS manual,
+    (m.job IS NOT NULL OR coalesce(r.skip_grace,0)) AS expedited
+    FROM jobs j LEFT JOIN channel_removals r ON j.id=r.job
+    LEFT JOIN manual_cleanup m ON j.id=m.job"""
+
+
+def queue_cleanup(db, ids, now):
+    """Queue only the explicitly selected files. The worker verifies and deletes."""
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if not ids or not cleanup_ready(settings(db), load(db, "report", {})):
+            raise providers.Hold(
+                "Wait for a complete guide scan before requesting cleanup."
+            )
+        for jid in ids:
+            job = db.execute(HISTORY + " WHERE j.id=?", (jid,)).fetchone()
+            if not job or not can_expedite(job, now):
+                raise providers.Hold(
+                    "Selection changed or protected. Reload acquisition history."
+                )
+            db.execute("INSERT INTO manual_cleanup VALUES(?)", (jid,))
+            db.execute("UPDATE jobs SET candidate=0 WHERE id=?", (jid,))
 
 
 def complete(result, cfg, now):
@@ -397,6 +452,19 @@ def reconcile(
                     )
                     if not skip_grace:
                         db.execute("DELETE FROM channel_removals WHERE job=?", (jid,))
+            manual = db.execute(
+                "SELECT 1 FROM manual_cleanup WHERE job=?", (jid,)
+            ).fetchone()
+            if manual and (
+                relevant
+                or uses
+                or job["pinned"]
+                or not cleanup_enabled(job["provider"])
+            ):
+                db.execute("DELETE FROM manual_cleanup WHERE job=?", (jid,))
+                manual = None
+            if manual and healthy:
+                skip_grace = True
             last = max([last] + [s["end"] for s in relevant + uses])
             if job["state"] != "Managed":
                 last = max(now, last)
@@ -437,12 +505,9 @@ def reconcile(
             if reason:
                 update_job(db, jid, reason=reason, candidate=0)
                 continue
-            mode = connections.get("AUTO_CLEANUP")
+            enabled = cleanup_enabled(job["provider"])
             if providers.is_shared(job["provider"]):
                 providers.verify_shared_file(job, db, f)
-                enabled = mode == "verified"
-            else:
-                enabled = mode in ("true", "verified")
             if not enabled or not job["candidate"] or now - job["candidate"] < 3600:
                 update_job(
                     db, jid, reason="Would remove", candidate=job["candidate"] or now
@@ -466,11 +531,16 @@ def reconcile(
             providers.remove_verified_file(job, db, f)
             db.execute("DELETE FROM channel_removals WHERE job=?", (jid,))
             db.execute("DELETE FROM job_channels WHERE job=?", (jid,))
+            db.execute("DELETE FROM manual_cleanup WHERE job=?", (jid,))
             update_job(
                 db,
                 jid,
                 state="Removed",
-                reason="Channel removed" if skip_grace else "Expired",
+                reason="Manual cleanup"
+                if manual
+                else "Channel removed"
+                if skip_grace
+                else "Expired",
                 size=0,
                 path=None,
             )

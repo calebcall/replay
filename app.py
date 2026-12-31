@@ -6,6 +6,7 @@ import time
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 
 import requests
@@ -70,7 +71,19 @@ def refresh():
                 cfg["hours"],
                 catalog=available,
             )
+            if connections.stale():
+                continue
             catalog = available
+            with closing(manager.connect()) as db:
+                db.execute("BEGIN IMMEDIATE")
+                if connections.stale() or manager.settings(db) != cfg:
+                    db.rollback()
+                    continue
+                manager.save(
+                    db,
+                    "missing_channels",
+                    sorted(set(cfg["channels"]) - catalog.keys()),
+                )
             if not cfg["channels"]:
                 snapshot, updated, problem = {}, now, ""
                 controls.wake.wait(interval)
@@ -154,7 +167,10 @@ def refresh():
         except Exception as exc:
             problem = type(exc).__name__
             if isinstance(exc, requests.HTTPError):
-                problem += f" {exc.response.status_code}"
+                host = urlsplit(exc.response.url or "").hostname or "provider"
+                problem = f"{host} returned HTTP {exc.response.status_code}"
+                if exc.response.status_code == 429:
+                    problem += " (rate limited)"
             if isinstance(exc, KeyError):
                 problem += " " + str(exc)[:50]
             logging.error("Refresh failed: %s", problem)
@@ -163,7 +179,15 @@ def refresh():
                     db.execute("UPDATE jobs SET candidate=0")
                     report = manager.load(db, "report", {})
                     manager.save(
-                        db, "report", dict(report, healthy=False, scan_valid=False)
+                        db,
+                        "report",
+                        dict(
+                            report,
+                            healthy=False,
+                            scan_valid=False,
+                            problem=problem,
+                            failed_at=int(time.time()),
+                        ),
                     )
             except Exception:
                 logging.error("Cannot update scan status")

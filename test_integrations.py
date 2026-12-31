@@ -118,6 +118,30 @@ class ProviderTests(TestCase):
         integrations.restore()
         self.assertIsNone(connections.get("SONARR_KEY"))
 
+    def test_guide_change_warning_and_confirmation(self):
+        with closing(manager.connect()) as db:
+            manager.save(db, "config", dict(manager.DEFAULT, channels=["previous"]))
+        data = dict(
+            provider="xmltv", url="https://new.example/guide.xml", interval=1800
+        )
+        result = dict(message="Missing previous", missing=["previous"], warning=True)
+        with patch.object(integrations, "guide_report", return_value=result) as check:
+            self.assertTrue(self.post(**data).json["warning"])
+            self.assertEqual(self.post(**data, action="save").status_code, 409)
+            self.assertFalse(connections.current.get("XMLTV"))
+            self.assertEqual(
+                self.post(
+                    **data, action="save", confirm_missing="previous"
+                ).status_code,
+                200,
+            )
+            check.assert_called_once()
+        self.assertIn(b"previous", self.client.get("/settings").data)
+        self.assertIn(b"Review channels", self.client.get("/providers").data)
+        self.assertIn(b"Cleanup paused", self.client.get("/requests").data)
+        with closing(manager.connect()) as db:
+            self.assertEqual(manager.settings(db)["channels"], ["previous"])
+
     def test_xmltv_visibility(self):
         for location in ("/app/config/tv.xml", "https://guide.test/tv.xml.gz"):
             connections.current["XMLTV"] = location

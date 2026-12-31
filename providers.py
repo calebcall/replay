@@ -489,7 +489,23 @@ def verify_shared_file(job, db, file):
     require(proof["target"] == target, "Protected · search target changed")
     params = {"seriesId": obj["id"]} if tv else {"movieId": obj["id"]}
     queue = api(p, "GET", "/queue/details", **params)
-    require(not queue, "Protected · active provider queue")
+    require(isinstance(queue, list), "Protected · unexpected provider queue")
+    if tv:
+        # Unknown targets (including season packs) may contain this episode.
+        for item in queue:
+            episode_id = item.get("episodeId")
+            require(
+                type(episode_id) is int
+                and episode_id > 0
+                and not item.get("isFullSeason")
+                and not item.get("episodeIds"),
+                "Protected · Sonarr queue target unclear",
+            )
+            require(
+                episode_id != target, "Protected · this episode is in Sonarr’s queue"
+            )
+    else:
+        require(not queue, "Protected · active provider queue")
     if tv:
         params["seasonNumber"] = job["season"]
     history = api(p, "GET", "/history/series" if tv else "/history/movie", **params)

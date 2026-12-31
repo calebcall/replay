@@ -13,15 +13,56 @@
 <div class="stat"><small>Missing groups</small><strong>{{report.proposals|default([])|length}}</strong>{{cfg.hours}} hour lookahead</div>
 <div class="stat"><small>Managed storage</small><strong>{{'%.2f'|format(used/1e9)}} GB</strong>{{cfg.budget}} GB soft limit</div>
 <div class="stat"><small>Cleanup candidates</small><strong>{{jobs|selectattr('reason','equalto','Would remove')|list|length}}</strong>{{cfg.grace}} hour grace period</div>
-<div class="stat"><small>Last guide check</small><strong>{{'Complete' if report.healthy else 'On hold'}}</strong><time data-t="{{report.updated}}"></time></div>
+<div class="stat"><small>Last guide check</small><strong>{{'Complete' if cleanup_ready else 'On hold'}}</strong><time data-t="{{report.failed_at or report.updated}}"></time></div>
 </div>
-{% if not report.healthy %}<p><em>Cleanup paused.</em> Every selected channel needs continuous guide coverage for the full lookahead.</p>{% endif %}
+{% if not cleanup_ready %}<p role="status"><strong>Cleanup paused.</strong> {{report.problem or 'Every selected channel needs continuous guide coverage for the full lookahead.'}}</p>{% endif %}
+{% if missing_channels %}<p role="alert">{{missing_channels|length}} selected channel IDs are missing from this guide. <a href="./settings#channels-section">Review channels</a></p>{% endif %}
 <section id="history"><h2>Acquisition history</h2>
 {% if admin and jobs %}<form class="row" method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}"><button name="refresh">Refresh guide and imports</button></form>{% endif %}
-{% for j in jobs %}<div class="line"><div>{{j.title}} {{'S'~j.season if j.season}} {{'E'~j.episode if j.episode}} · {{j.provider}}{% if j.provider=='seerr' and j.remote %} #{{j.remote}}{% endif %}<br><small>{{j.state}} · {{j.reason}} · Last scheduled end <time data-t="{{j.last_end}}"></time></small>{% if j.reason=='Would remove' %}<p style="overflow-wrap:anywhere">{{j.path}} · {{'%.2f'|format(j.size/1e9)}} GB</p>{% endif %}</div>
+{% if jobs|selectattr('selectable')|list %}
+<form id="cleanup-files" method="post" action="./manage">
+<input type="hidden" name="csrf" value="{{session.csrf}}">
+<input type="hidden" name="cleanup_selected" value="1">
+<p>Select unused files to skip their grace period. Replay verifies ownership and requires two eligible scans at least an hour apart before deletion.</p>
+<button disabled>Clean up selected files</button>
+</form>
+{% endif %}
+{% for j in jobs %}<div class="line"><div>
+{% if j.selectable %}<label class="remove-unused"><input form="cleanup-files" type="checkbox" name="cleanup_job" value="{{j.id}}">{% endif %}
+{{j.title}} {{'S'~j.season if j.season}} {{'E'~j.episode if j.episode}} · {{j.provider}}{% if j.provider=='seerr' and j.remote %} #{{j.remote}}{% endif %}
+{% if j.selectable %}</label>{% else %}<br>{% endif %}
+<small>{{j.state}} · {{'Awaiting verification' if j.manual and j.reason=='Grace period' else j.reason}} · Last scheduled end <time data-t="{{j.last_end}}"></time></small>
+{% if j.state=='Managed' %}
+<br><small>
+{% if j.pinned %}Pinned · Cleanup blocked
+{% elif not j.enabled %}Deletion disabled for this provider
+{% elif not cleanup_ready %}Waiting for a complete guide scan
+{% elif j.reason=='Scheduled' %}In use · Protected through the last scheduled play
+{% elif j.candidate %}First check passed · {% if j.candidate+3600 > now %}Next eligible check at or after <time data-t="{{j.candidate+3600}}"></time>{% else %}Awaiting the next eligible scan{% endif %}
+{% elif j.expedited %}Grace period skipped · Waiting for the first eligible check
+{% elif j.reason=='Grace period' %}Grace period ends <time data-t="{{j.last_end+cfg.grace*3600}}"></time>
+{% else %}No deletion scheduled{% endif %}
+</small>
+{% if j.reason=='Would remove' or j.selectable %}<p style="overflow-wrap:anywhere">{{j.path}} · {{'%.2f'|format(j.size/1e9)}} GB</p>{% endif %}
+{% endif %}</div>
 {% if admin and j.state in ['Managed','Pending'] %}<form method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}"><button name="pin" value="{{j.id}}">{{'Release pin' if j.pinned else 'Keep forever'}}</button></form>{% endif %}</div>
 {% else %}<p>No acquisitions recorded. Existing library files are protected.</p>{% endfor %}</section>
-
+<script>
+const cleanupForm=document.getElementById('cleanup-files');
+if(cleanupForm){
+ const countFiles=()=>new FormData(cleanupForm).getAll('cleanup_job').length;
+ const updateCount=()=>{
+  const count=countFiles(),button=cleanupForm.querySelector('button');
+  button.disabled=!count;
+  button.textContent=count?'Clean up selected files ('+count+')':'Clean up selected files';
+ };
+ document.querySelectorAll('[name=cleanup_job]').forEach(box=>box.addEventListener('change',updateCount));
+ cleanupForm.onsubmit=e=>{
+  if(!countFiles()||!confirm('Skip retention and delete '+countFiles()+' selected files after verification? This cannot be undone.'))e.preventDefault();
+ };
+ updateCount();
+}
+</script>
 <section><div class="row"><h2>Missing media</h2><input type="search" id="lookup" placeholder="Filter by title" aria-label="Filter missing media"></div>
 <p>Repeated airings are grouped. Check each title before submitting a request.</p>
 <div id="missing">
@@ -57,6 +98,7 @@ lookup.oninput=()=>{
 {% include 'access-settings.html' %}
 <form method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}">
 <section id="channels-section" class="setting"><div><h2>Guide channels</h2><p>Search the XMLTV feed to add or remove stations.</p></div><div>
+{% if missing_channels %}<p role="alert">These channel IDs are missing from the current guide. Replace them to resume cleanup.</p><p style="overflow-wrap:anywhere">{{missing_channels|join(', ')}}</p>{% endif %}
 <label>Find a channel<input id="find" type="search" placeholder="Search by channel name or ID"></label>
 <div id="results"></div>
 <label>XMLTV channel IDs, comma separated<input id="channels" name="channels" required value="{{cfg.channels|join(', ')}}"></label>

@@ -154,6 +154,78 @@ class SharedCleanup(TestCase):
             end=self.now + 13000,
         )
 
+    def test_unrelated_episode_in_queue_does_not_block_deletion(self):
+        self.setup_job()
+        connections.current["AUTO_CLEANUP"] = "verified"
+        self.queue.append(dict(episodeId=10, trackedDownloadState="importBlocked"))
+        self.scan(5000)
+        self.scan(8600)
+        self.assertEqual(self.deletes, [("sonarr", "/episodefile/5")])
+
+    def test_unknown_queue_target_protects_files(self):
+        self.setup_job()
+        connections.current["AUTO_CLEANUP"] = "verified"
+        for item in (
+            {},
+            {"episodeId": 0},
+            {"episodeId": 10, "isFullSeason": True},
+            {"episodeId": 9},
+        ):
+            self.queue[:] = [item]
+            self.scan(5000)
+            self.scan(8600)
+            self.assertFalse(self.job()["candidate"])
+            self.assertFalse(self.deletes)
+
+    def test_movie_queue_protects_movie(self):
+        self.setup_job("radarr")
+        connections.current["AUTO_CLEANUP"] = "verified"
+        self.queue.append({"movieId": 3})
+        self.scan(5000)
+        self.scan(8600)
+        self.assertFalse(self.deletes)
+
+    def prepare_manual(self):
+        self.setup_job()
+        self.cfg["grace"] = 48
+        manager.save(self.db, "config", self.cfg)
+        manager.save(
+            self.db, "report", dict(healthy=True, selection=self.cfg["channels"])
+        )
+        connections.current["AUTO_CLEANUP"] = "verified"
+        self.scan(1800)
+
+    def test_manual_cleanup_verification(self):
+        self.prepare_manual()
+        manager.queue_cleanup(self.db, [1], self.now + 1801)
+        self.scan(1900)
+        self.scan(5499)
+        self.assertFalse(self.deletes)
+        self.scan(5500)
+        self.assertEqual(self.deletes, [("sonarr", "/episodefile/5")])
+        self.assertEqual(self.job()["reason"], "Manual cleanup")
+
+    def test_manual_cleanup_protections(self):
+        self.prepare_manual()
+        for ids in ([1, 99], []):
+            with self.assertRaises(providers.Hold):
+                manager.queue_cleanup(self.db, ids, self.now + 1801)
+        self.assertFalse(self.db.execute("SELECT * FROM manual_cleanup").fetchall())
+        with patch.dict(connections.current, AUTO_CLEANUP="false"):
+            with self.assertRaises(providers.Hold):
+                manager.queue_cleanup(self.db, [1], self.now + 1801)
+        manager.queue_cleanup(self.db, [1], self.now + 1801)
+        self.queue.append({"episodeId": 9})
+        self.scan(2000)
+        self.assertFalse(self.job()["candidate"])
+        self.queue.clear()
+        self.scan(2100, healthy=False)
+        self.assertFalse(self.job()["candidate"])
+        self.scan(2200, [dict(self.slot, end=self.now + 2500)])
+        self.scan(6000)
+        self.assertEqual(self.job()["reason"], "Grace period")
+        self.assertFalse(self.deletes)
+
     def test_bonus_selected_before_cleanup_is_protected(self):
         self.setup_job()
         self.scan(5000)

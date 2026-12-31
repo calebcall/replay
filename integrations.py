@@ -180,10 +180,11 @@ def private_guide(url):
     )
 
 
-def guide_report(source):
+def guide_report(source, selected=()):
     now = int(time.time())
     stats = {}
-    schedule = parse(read_feed(source), now, None, 48, stats=stats)
+    catalog = {}
+    schedule = parse(read_feed(source), now, None, 48, stats=stats, catalog=catalog)
     if not stats["total"] or not stats.get("programs"):
         raise ValueError("Missing channels or programs")
     full = sum(
@@ -208,9 +209,16 @@ def guide_report(source):
         )
     if total and not identified:
         message += " No usable episode numbers or movie categories found."
+    missing = sorted(set(selected) - catalog.keys())
+    if missing:
+        message += (
+            f" {len(missing)} selected channel IDs are missing from this guide: "
+            + ", ".join(missing)
+        )
     return dict(
+        missing=missing,
         message=message,
-        warning=not identified or not full or bool(stats["conflicts"]),
+        warning=bool(missing) or not identified or not full or bool(stats["conflicts"]),
         channels=len(schedule),
         complete=full,
         identified=identified,
@@ -335,6 +343,20 @@ def save(name, changes, quality=None, interval=None, options=None, *, account=No
             write("options:" + name, options or {})
         if interval is not None:
             write("refresh_seconds", interval)
+        if name == "xmltv":
+            write("missing_channels", options or [])
+            report = manager.load(db, "report", {})
+            write(
+                "report",
+                dict(
+                    report,
+                    healthy=False,
+                    scan_valid=False,
+                    problem="Waiting for the new guide."
+                    if changes
+                    else "No guide configured.",
+                ),
+            )
         write("connections", cipher().encrypt(json.dumps(settings).encode()).decode())
         if name == "authentication":
             db.execute("DELETE FROM local_sessions")
@@ -346,6 +368,27 @@ def save(name, changes, quality=None, interval=None, options=None, *, account=No
 
 
 def register(app, wake):
+    # Test, Save and confirmation can share a successful validation. Never
+    # return the source address to the browser as a confirmation token.
+    last_check = None
+
+    def validate_guide(source, action):
+        nonlocal last_check
+        with closing(manager.connect()) as db:
+            selected = manager.settings(db)["channels"]
+        cached = last_check
+        if (
+            action == "save"
+            and cached
+            and cached[:2] == (source, selected)
+            and time.monotonic() < cached[2]
+        ):
+            return cached[3]
+        last_check = None
+        result = guide_report(source, selected)
+        last_check = (source, selected, time.monotonic() + 300, result)
+        return result
+
     @app.post("/operation")
     def operation():
         match = request.form.get("match")
@@ -400,7 +443,19 @@ def register(app, wake):
                         interval = 1800
                 else:
                     changes = proposal(name, request.form)
-                    result = discover(name, changes)
+                    if name == "xmltv":
+                        result = validate_guide(changes["XMLTV"], action)
+                        if action == "save":
+                            options = result["missing"]
+                            if (
+                                options
+                                and request.form.getlist("confirm_missing") != options
+                            ):
+                                return jsonify(
+                                    missing=options, message=result["message"]
+                                ), 409
+                    else:
+                        result = discover(name, changes)
                     if action == "test":
                         if name in QUALITY:
                             remember_options(name, changes, result)
@@ -448,6 +503,11 @@ def register(app, wake):
                 message = "Check the address, credentials and provider selections."
                 if name == "xmltv":
                     message = "Could not read the XMLTV guide. Check the URL, file format and refresh interval."
+                    if (
+                        isinstance(exc, requests.HTTPError)
+                        and exc.response.status_code == 429
+                    ):
+                        message = "The XMLTV server is rate limiting requests (HTTP 429). Wait before retrying."
                     if str(exc) == "guide too large":
                         message = "The uncompressed XMLTV guide exceeds 512 MiB."
                 if str(exc) == "Tracked titles require migration":
@@ -457,6 +517,9 @@ def register(app, wake):
             return jsonify(message="Saved. Refreshing the guide.")
         with closing(manager.connect()) as db:
             cfg = manager.settings(db)
+            missing = sorted(
+                set(cfg["channels"]) & set(manager.load(db, "missing_channels", []))
+            )
             cached = {name: manager.load(db, "options:" + name, {}) for name in QUALITY}
             interval = manager.load(db, "refresh_seconds", 1800)
         rows = []
@@ -490,6 +553,7 @@ def register(app, wake):
             "providers.html",
             page="providers",
             rows=rows,
+            missing_channels=missing,
             interval=interval,
             profile=connections.get("PROFILE_ID", ""),
         )

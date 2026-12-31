@@ -25,6 +25,7 @@ button:disabled{cursor:wait;opacity:.6}
 <form method="post" autocomplete="off"{% if row.quality and row.configured %} data-discover{% endif %}>
 <input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="provider" value="{{row.id}}">
 {% if row.id=='xmltv' %}
+{% if missing_channels %}<p role="alert">This guide is missing {{missing_channels|length}} selected channel IDs. <a href="./settings#channels-section">Review channels</a>.</p>{% endif %}
 <label for="guide-url">Guide URL or file in /app/config</label>
 <div class="guide-address">
 <input id="guide-url" type="{{'password' if row.hidden else 'text'}}" name="url" value="{{row.url}}" autocomplete="off" spellcheck="false" placeholder="{{'Leave blank to keep the saved address' if row.hidden else 'https://'}}">

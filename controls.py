@@ -162,6 +162,17 @@ def register(app):
                     wake.set()
                     flash("Guide and import refresh queued.")
                     return redirect("./requests#history", 303)
+                if "cleanup_selected" in request.form:
+                    try:
+                        selected = set(request.form.getlist("cleanup_job"))
+                        manager.queue_cleanup(db, selected, int(time.time()))
+                    except providers.Hold as exc:
+                        abort(409, str(exc))
+                    wake.set()
+                    flash(
+                        f"Queued {len(selected)} files for verification. Cleanup requires two eligible scans at least an hour apart."
+                    )
+                    return redirect("./requests#history", 303)
                 if "pin" in request.form:
                     db.execute(
                         "UPDATE jobs SET pinned=1-pinned,candidate=0 WHERE id=? AND state IN ('Managed','Pending')",
@@ -175,6 +186,9 @@ def register(app):
                     db.execute(
                         "UPDATE channel_removals SET skip_grace=0 WHERE job=?",
                         (request.form["pin"],),
+                    )
+                    db.execute(
+                        "DELETE FROM manual_cleanup WHERE job=?", (request.form["pin"],)
                     )
                     pinned = db.execute(
                         "SELECT pinned FROM jobs WHERE id=?", (request.form["pin"],)
@@ -237,8 +251,18 @@ def register(app):
                 return redirect(
                     "./requests#history" if "pin" in request.form else "./settings", 303
                 )
-            jobs = db.execute("SELECT * FROM jobs ORDER BY id DESC").fetchall()
+            jobs = [
+                dict(row) for row in db.execute(manager.HISTORY + " ORDER BY j.id DESC")
+            ]
             report = manager.load(db, "report", {})
+            now = int(time.time())
+            ready = manager.cleanup_ready(cfg, report)
+            for j in jobs:
+                j["enabled"] = manager.cleanup_enabled(j["provider"])
+                j["selectable"] = ready and manager.can_expedite(j, now)
+            missing = sorted(
+                set(cfg["channels"]) & set(manager.load(db, "missing_channels", []))
+            )
             matches = {
                 (r["provider"], r["label"]): r
                 for r in db.execute(
@@ -265,6 +289,9 @@ def register(app):
                 configured=integrations.configured,
                 mapping=json.dumps(cfg["mapping"], indent=2),
                 report=report,
+                missing_channels=missing,
+                cleanup_ready=ready,
+                now=now,
                 jobs=jobs,
                 admin=True,
                 account_exists=bool(access.account())

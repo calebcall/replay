@@ -73,7 +73,7 @@ for (const form of document.querySelectorAll(".setting form")) {
       mask(false);
     };
   }
-  async function submit(action, auto = false) {
+  async function submit(action, auto = false, confirmed = []) {
     const testing = action === "test";
     pending?.abort();
     const controller = new AbortController();
@@ -81,6 +81,7 @@ for (const form of document.querySelectorAll(".setting form")) {
     const data = new FormData(form);
     if (auto) data.delete("key");
     data.set("action", action);
+    for (const id of confirmed) data.append("confirm_missing", id);
     const buttons = form.querySelectorAll("button");
     if (!auto) {
       showBusy(form.querySelector('button[value="' + action + '"]'), true);
@@ -108,6 +109,13 @@ for (const form of document.querySelectorAll(".setting form")) {
       if (controller.signal.aborted) return;
       if (!response.ok) {
         if (auto) throw Error();
+        if (result.missing?.length && action === "save") {
+          message("warning", result.message);
+          if (confirm(result.message + "\n\nSave anyway? Your selections will be kept. Replace missing channels in Settings before cleanup can resume.")) {
+            await submit(action, false, result.missing);
+          }
+          return;
+        }
         message("error", result.message);
         return;
       }

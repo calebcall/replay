@@ -61,6 +61,13 @@ class GuideTests(TestCase):
         ):
             integrations.guide_report(str(self.path))
 
+    def test_missing_channel_ids(self):
+        self.path.write_bytes(GUIDE)
+        result = integrations.guide_report(str(self.path), ["A/B", "old"])
+        self.assertEqual(result["missing"], ["old"])
+        self.assertIn("old", result["message"])
+        self.assertTrue(result["warning"])
+
     def test_conflicts_and_unidentified(self):
         self.path.write_bytes(GUIDE.replace(b"003008", b"003101"))
         result = integrations.guide_report(str(self.path))

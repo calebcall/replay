@@ -30,7 +30,9 @@ In file mode, select a channel name to set its fallback rule. By default a missi
 
 Configure the XMLTV URL and refresh interval in **Providers**. Public XML file URLs and local paths are visible. Replay masks addresses with query strings, token-like paths or non-file endpoints. Choose **Show** to retrieve a masked URL or **Hide** to cover it again. Masking is a display precaution. Anyone with Replay administrator access can reveal the URL. **Delete connection** asks for confirmation before removing the saved settings.
 
-**Test connection** checks the next 48 hours. It counts channels with usable listings, channels with continuous coverage and listings with recognizable episode numbers or movie categories. A feed with complete schedules can still lack the metadata Replay needs for matching. These counts do not check your media library. Select channels in Settings. Preview and playback share the four-encoder limit.
+**Test connection** checks the next 48 hours. It counts channels with usable listings, channels with continuous coverage and listings with recognizable episode numbers or movie categories. A feed with complete schedules can still lack the metadata Replay needs for matching. These counts do not check your media library. Select channels in Settings.
+
+When a proposed XMLTV source lacks selected channel IDs, **Test connection** lists them. **Save** asks for confirmation before switching. Replay keeps the selection so you can replace missing IDs under **Settings → Guide channels**. Saving can reuse a successful check of the same address and selection for five minutes. The guide refresh still downloads the schedule. If a provider rate limits a refresh, Requests shows the responding host and HTTP 429. Preview and playback share the four-encoder limit.
 
 ## Playback timing
 
@@ -88,7 +90,13 @@ Dry run shows **Would remove** with the file path in Requests → Acquisition hi
 
 An airing or scheduled substitute extends retention. Replay checks the grace period, complete channel coverage and two eligible scans at least an hour apart. Changing settings or pinning resets confirmation. File identity, path, size, provider ownership and monitoring must still match. Multi-episode files are protected.
 
-Shared files additionally require the original Replay tag and directory, a matching completed search command, a single grab during that command and a corresponding import with the same download ID, path and provider file ID. A queued download, missing history, ambiguous retries or a changed file prevents deletion. This includes one-time requests without a saved override. Earlier shared downloads without recorded search evidence remain protected. Use Keep forever for personal copies because Replay cannot see watchlists or other users’ intentions.
+Shared files additionally require the original Replay tag and directory, a matching completed search command, a single grab during that command and a corresponding import with the same download ID, path and provider file ID. Sonarr queue entries for other identified episodes do not block cleanup. An entry for the same episode, an unclear queue target, a queued Radarr movie, missing history, ambiguous retries or a changed file prevents deletion. This includes one-time requests without a saved override. Earlier shared downloads without recorded search evidence remain protected. Use Keep forever for personal copies because Replay cannot see watchlists or other users’ intentions.
+
+#### Clean up selected files
+
+Open **Requests → Acquisition history** to see why a file is protected, when its grace period ends, or when its next confirmation check can run. The time shown is the earliest eligible check. Actual deletion depends on the refresh interval and a successful scan.
+
+With deletion enabled and a complete guide, select unused managed files still in their grace period and choose **Clean up selected files**. Confirm the selection to skip the remaining grace period. Replay queues a refresh and still requires ownership verification and two eligible scans at least an hour apart. Use **Keep forever** to cancel cleanup for a file. A new scheduled use also cancels early cleanup.
 
 ### Seerr setup
 
