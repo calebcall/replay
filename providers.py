@@ -1,8 +1,8 @@
 """Provider adapters. Existing Arr titles are never adopted."""
 
 import os
-import uuid
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -13,8 +13,16 @@ from lineup import Silo
 env = os.environ
 
 
+class DownloadFailed(Exception):
+    """A failed attempt, still eligible for tracking but never automatic resubmission."""
+
+
 class Hold(Exception):
     """Condition requiring review, never a reason to retry a write."""
+
+
+class ActiveDownload(Hold):
+    """A download is present in the provider queue."""
 
 
 def require(condition, reason):
@@ -161,7 +169,12 @@ def parent(job, db, create=False):
         "SELECT * FROM parents WHERE provider=? AND external=?", (provider, tid)
     ).fetchone()
     if row:
-        require(row["url"] == url, "Instance changed")
+        previous = env.get(provider.upper() + "_PREVIOUS_URL", "").rstrip("/")
+        require(
+            row["url"] == url
+            or (shared_instance and previous and row["url"] == previous),
+            "Instance changed",
+        )
         obj = api(provider, "GET", route + "/" + str(row["remote"]))
         require(
             obj["id"] == row["remote"] and obj["path"] == row["path"],
@@ -219,6 +232,13 @@ def parent(job, db, create=False):
             "Season monitored",
         )
     require(obj[field] == tid and not obj["monitored"], "Protected or monitored title")
+    if row and row["url"] != url:
+        # Only rebind an explicitly approved shared endpoint after all ownership checks.
+        db.execute(
+            "UPDATE parents SET url=? WHERE provider=? AND external=? AND url=?",
+            (url, provider, tid, row["url"]),
+        )
+        db.commit()
     return obj
 
 
@@ -255,12 +275,77 @@ def submit(job, db):
         ep = episode(obj, job, wait=True)
         require(not ep["hasFile"], "Already on disk")
         queued = api("sonarr", "GET", "/queue/details", seriesId=obj["id"])
-        require(not queued, "Series already has an active download")
-        cmd = dict(name="EpisodeSearch", episodeIds=[ep["id"]])
+        require(
+            not any(i.get("episodeId") in (None, 0, ep["id"]) for i in queued),
+            "Episode already has an active download",
+        )
+        cmd = {"name": "EpisodeSearch", "episodeIds": [ep["id"]]}
     else:
         require(not obj["hasFile"], "Already on disk")
-        cmd = dict(name="MoviesSearch", movieIds=[obj["id"]])
+        cmd = {"name": "MoviesSearch", "movieIds": [obj["id"]]}
     return api(p, "POST", "/command", cmd)["id"]
+
+
+def track_attempt(job, queued, history):
+    # Match failures to grabs for this request, independent of API sort order.
+    events = sorted(
+        (datetime.fromisoformat(r["date"]).timestamp(), r.get("id", 0), n, r)
+        for n, r in enumerate(history)
+        if r.get("downloadId") and r["eventType"] in ("grabbed", "downloadFailed")
+    )
+    grabs = {}
+    failed = {}
+    for stamp, _, _, r in events:
+        if stamp < job["created"]:
+            continue
+        key = r["downloadId"]
+        if r["eventType"] == "grabbed":
+            grabs[key] = stamp
+            failed.pop(key, None)
+        elif key in grabs:
+            failed[key] = r
+    latest = max(grabs, key=grabs.get, default=None)
+    for item in sorted(
+        queued, key=lambda i: grabs.get(i.get("downloadId"), 0), reverse=True
+    ):
+        key = item.get("downloadId")
+        size = item.get("size", 0)
+        if key in failed or (
+            latest in failed
+            and key in grabs
+            and not size
+            and item.get("status") == "downloading"
+        ):
+            continue
+        status = item.get("status", "pending")
+        if status == "failed" or item.get("trackedDownloadState") == "failed":
+            continue
+        pct = (
+            f" · {100 * (1 - item['sizeleft'] / size):.1f}%"
+            if size and item.get("sizeleft") is not None
+            else ""
+        )
+        raise ActiveDownload(
+            f"{job['provider'].capitalize()} queue · {status} · {item.get('trackedDownloadState', '')}{pct}"
+        )
+    if latest in failed:
+        data = failed[latest].get("data") or {}
+        reason = (
+            "health check failed"
+            if "Delete Status: HEALTH" in data.get("message", "")
+            else "download failed"
+        )
+        raise DownloadFailed(
+            f"{data.get('downloadClientName') or job['provider']} · {reason}"
+        )
+    if queued:
+        raise DownloadFailed("Download client reported failure")
+    status = api(job["provider"], "GET", "/command/" + str(int(job["remote"])))[
+        "status"
+    ]
+    if status in ("failed", "aborted", "cancelled"):
+        raise DownloadFailed("Search " + status)
+    raise Hold("Search " + status + " · waiting for file")
 
 
 def inspect_file(job, db):
@@ -274,24 +359,23 @@ def inspect_file(job, db):
         fid = obj.get("movieFileId") or (obj.get("movieFile") or {}).get("id")
         route = "/moviefile/"
     if not fid:
-        if p == "sonarr" and job.get("remote"):
-            queued = api(p, "GET", "/queue/details", seriesId=obj["id"])
-            for item in queued:
-                if item.get("episodeId") == ep["id"]:
-                    state = item.get("trackedDownloadState", "")
-                    size = item.get("size", 0)
-                    pct = (
-                        f" · {100 * (1 - item['sizeleft'] / size):.1f}%"
-                        if size and item.get("sizeleft") is not None
-                        else ""
-                    )
-                    raise Hold(
-                        f"Sonarr queue · {item.get('status', 'pending')} · {state}{pct}"
-                    )
-            status = api(p, "GET", "/command/" + str(int(job["remote"])))
-            raise Hold(
-                "Episode search " + str(status["status"]) + " · waiting for file"
-            )
+        if job.get("remote") and job["state"] != "Managed":
+            if p == "sonarr":
+                queued = api(p, "GET", "/queue/details", seriesId=obj["id"])
+                queued = [i for i in queued if i.get("episodeId") == ep["id"]]
+                history = api(
+                    p,
+                    "GET",
+                    "/history/series",
+                    seriesId=obj["id"],
+                    seasonNumber=job["season"],
+                )
+                history = [r for r in history if r.get("episodeId") == ep["id"]]
+            else:
+                queued = api(p, "GET", "/queue/details", movieId=obj["id"])
+                queued = [i for i in queued if i.get("movieId") == obj["id"]]
+                history = api(p, "GET", "/history/movie", movieId=obj["id"])
+            track_attempt(job, queued, history)
         return None
     file = api(p, "GET", route + str(fid))
     original = Path(file["path"])
@@ -309,7 +393,7 @@ def inspect_file(job, db):
         and path.is_file(),
         "File outside managed directory",
     )
-    if job["state"] == "Pending":
+    if job["state"] in ("Pending", "Failed"):
         history = (
             api(
                 p,
@@ -326,13 +410,13 @@ def inspect_file(job, db):
         )
     stat = path.stat()
     require(stat.st_size == file["size"] and stat.st_size > 0, "File changing")
-    return dict(
-        file_id=fid,
-        path=str(path),
-        size=stat.st_size,
-        identity=f"{stat.st_dev}:{stat.st_ino}:{stat.st_mtime_ns}",
-        route=route + str(fid),
-    )
+    return {
+        "file_id": fid,
+        "path": str(path),
+        "size": stat.st_size,
+        "identity": f"{stat.st_dev}:{stat.st_ino}:{stat.st_mtime_ns}",
+        "route": route + str(fid),
+    }
 
 
 def verify_import(history, created, path, episode_id):

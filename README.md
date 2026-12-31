@@ -71,3 +71,9 @@ Pull `git.spammyhagar.com/caleb/rewind:stable` for the latest successful main bu
 With Sonarr selected and a complete guide, open a missing episode on the management page and choose **Request once**. Enter the show's exact TVDB ID and management key. The action verifies the title and applies the daily limit, storage limit and duplicate checks. It can add an unmonitored show and issue one episode search even when automatic requests are off. It never saves a recurring title approval. Use **Refresh guide and imports** to check progress. Review an uncertain result in Sonarr before taking further action.
 
 Rewind checks pending imports every minute during the first 24 hours. These checks update in-memory slots without submitting requests or running retention. Refresh the guide in Silo to pick up changes to previously unavailable listings.
+
+### Moving a shared provider
+
+When the same shared Sonarr or Radarr changes address, set `SONARR_PREVIOUS_URL` or `RADARR_PREVIOUS_URL` to the exact former URL during migration. Rewind updates a stored address only after verifying the provider ID, external ID, original path, managed root, tag and monitoring settings. Remove the previous URL once all affected titles have reconciled. Dedicated instances cannot use this override.
+
+Failed downloads remain in acquisition history. Rewind checks for later retries and imports without submitting another search. A completed search alone does not establish that a download succeeded. An unrelated episode in the same series can be requested independently.

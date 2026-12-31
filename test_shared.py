@@ -3,6 +3,7 @@ import tempfile
 from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
+
 import manager
 import providers
 
@@ -30,14 +31,14 @@ class SharedProviders(TestCase):
         )
         self.db = manager.connect()
         self.addCleanup(self.db.close)
-        self.job = dict(
-            provider="sonarr",
-            external=4,
-            quality=2,
-            season=1,
-            episode=3,
-            state="Managed",
-        )
+        self.job = {
+            "provider": "sonarr",
+            "external": 4,
+            "quality": 2,
+            "season": 1,
+            "episode": 3,
+            "state": "Managed",
+        }
 
     def test_existing_titles_untouched(self):
         for provider in ["sonarr", "radarr"]:
@@ -88,9 +89,61 @@ class SharedProviders(TestCase):
             self.assertFalse(obj["monitored"])
             self.assertEqual(obj["qualityProfileId"], 2)
             self.assertEqual(Path(obj["path"]).parent, Path("/remote/tv"))
+            os.environ["SONARR_URL"] = "http://sonarr:8989"
+            with self.assertRaisesRegex(providers.Hold, "Instance changed"):
+                providers.parent(self.job, self.db)
+            os.environ["SONARR_PREVIOUS_URL"] = "https://tv.test"
             created["tags"] = []
             with self.assertRaisesRegex(providers.Hold, "Tag changed"):
                 providers.parent(self.job, self.db)
+            self.assertEqual(
+                self.db.execute("SELECT url FROM parents").fetchone()[0],
+                "https://tv.test",
+            )
+            created["tags"] = [2]
+            providers.parent(self.job, self.db)
+            self.assertEqual(
+                self.db.execute("SELECT url FROM parents").fetchone()[0],
+                "http://sonarr:8989",
+            )
+
+    def test_failed_attempt_and_later_retry(self):
+        def event(n, kind, key):
+            return {
+                "date": f"2026-12-30T20:00:0{n}Z",
+                "eventType": kind,
+                "downloadId": key,
+                "data": {
+                    "downloadClientName": "NZBGet",
+                    "message": "Delete Status: HEALTH",
+                },
+            }
+
+        history = [
+            event(3, "downloadFailed", "new"),
+            event(1, "grabbed", "old"),
+            event(2, "grabbed", "new"),
+        ]
+        job = dict(self.job, created=1, remote=123)
+        queue = [{"downloadId": "old", "status": "downloading", "size": 0}]
+        with self.assertRaisesRegex(providers.DownloadFailed, "health check"):
+            providers.track_attempt(job, queue, history)
+        history.append(event(4, "grabbed", "retry"))
+        queue.append(
+            {
+                "downloadId": "retry",
+                "status": "downloading",
+                "size": 100,
+                "sizeleft": 50,
+            }
+        )
+        with self.assertRaisesRegex(providers.ActiveDownload, "50.0%"):
+            providers.track_attempt(job, queue, history)
+        with (
+            patch.object(providers, "api", return_value={"status": "completed"}),
+            self.assertRaisesRegex(providers.Hold, "waiting for file"),
+        ):
+            providers.track_attempt(job, [], history[:2])
 
     def test_translate_mount(self):
         target = self.folder / "rewind-id"

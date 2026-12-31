@@ -21,18 +21,18 @@ LIMITS = {
     "series_quality": (1, 10000),
     "movie_quality": (1, 10000),
 }
-DEFAULT = dict(
-    series="sonarr" if providers.is_shared("sonarr") else "off",
-    movie="radarr" if providers.is_shared("radarr") else "off",
-    hours=48,
-    grace=48,
-    daily=int(env.get("DAILY_LIMIT", "3")),
-    budget=500,
-    series_quality=int(env.get("SONARR_PROFILE", "1")),
-    movie_quality=int(env.get("RADARR_PROFILE", "1")),
-    channels=sorted(CHANNELS),
-    mapping={},
-)
+DEFAULT = {
+    "series": "sonarr" if providers.is_shared("sonarr") else "off",
+    "movie": "radarr" if providers.is_shared("radarr") else "off",
+    "hours": 48,
+    "grace": 48,
+    "daily": int(env.get("DAILY_LIMIT", "3")),
+    "budget": 500,
+    "series_quality": int(env.get("SONARR_PROFILE", "1")),
+    "movie_quality": int(env.get("RADARR_PROFILE", "1")),
+    "channels": sorted(CHANNELS),
+    "mapping": {},
+}
 
 
 def connect():
@@ -138,22 +138,22 @@ def plan(slots, cfg):
         if key in groups:
             groups[key]["last_end"] = max(s["end"], groups[key]["last_end"])
             continue
-        groups[key] = dict(
-            key=key,
-            label=lab,
-            title=s["title"],
-            kind=kind,
-            season=s["season"],
-            episode=ep,
-            year=s["year"],
-            provider=provider,
-            external=tid,
-            quality=cfg[kind + "_quality"],
-            start=s["start"],
-            last_end=s["end"],
-            identifier=typ,
-            source_episode=s["episode"],
-        )
+        groups[key] = {
+            "key": key,
+            "label": lab,
+            "title": s["title"],
+            "kind": kind,
+            "season": s["season"],
+            "episode": ep,
+            "year": s["year"],
+            "provider": provider,
+            "external": tid,
+            "quality": cfg[kind + "_quality"],
+            "start": s["start"],
+            "last_end": s["end"],
+            "identifier": typ,
+            "source_episode": s["episode"],
+        }
     return list(groups.values())
 
 
@@ -165,9 +165,9 @@ def update_job(db, jid, **changes):
 
 def reconcile(db, slots, cfg, now, healthy, pending_only=False):
     for row in db.execute(
-        "SELECT * FROM jobs WHERE state IN ('Pending','Managed')"
+        "SELECT * FROM jobs WHERE state IN ('Pending','Failed','Managed')"
     ).fetchall():
-        if pending_only and (row["state"] != "Pending" or row["created"] < now - 86400):
+        if pending_only and (row["state"] == "Managed" or row["created"] < now - 86400):
             continue
         job = dict(row)
         jid = job["id"]
@@ -189,7 +189,7 @@ def reconcile(db, slots, cfg, now, healthy, pending_only=False):
                 update_job(db, jid, reason="Waiting for file", candidate=0)
                 continue
             fields = {k: f[k] for k in ("path", "size", "identity", "file_id")}
-            if job["state"] == "Pending":
+            if job["state"] in ("Pending", "Failed"):
                 update_job(
                     db,
                     jid,
@@ -227,7 +227,10 @@ def reconcile(db, slots, cfg, now, healthy, pending_only=False):
                 != job["external"]
             ):
                 reason = "Configuration changed"
-            elif now < last + cfg["grace"] * 3600 or job["state"] == "Pending":
+            elif now < last + cfg["grace"] * 3600 or job["state"] in (
+                "Pending",
+                "Failed",
+            ):
                 reason = "Grace period"
             if reason:
                 update_job(db, jid, reason=reason, candidate=0)
@@ -254,13 +257,15 @@ def reconcile(db, slots, cfg, now, healthy, pending_only=False):
             update_job(db, jid, state="Review", reason="Verify removal")
             providers.api(job["provider"], "DELETE", f["route"])
             update_job(db, jid, state="Removed", reason="Expired", size=0, path=None)
-        except Exception as e:
-            update_job(
-                db,
-                jid,
-                reason=str(e) if isinstance(e, providers.Hold) else "Check provider",
-                candidate=0,
-            )
+        except providers.DownloadFailed as exc:
+            update_job(db, jid, state="Failed", reason=str(exc), candidate=0)
+        except providers.Hold as exc:
+            changes = {}
+            if job["state"] == "Failed" and isinstance(exc, providers.ActiveDownload):
+                changes["state"] = "Pending"
+            update_job(db, jid, reason=str(exc), candidate=0, **changes)
+        except Exception:
+            update_job(db, jid, reason="Check provider", candidate=0)
 
 
 def run(db, result, cfg, now, valid=True):
@@ -300,13 +305,13 @@ def run(db, result, cfg, now, valid=True):
     save(
         db,
         "report",
-        dict(
-            healthy=healthy,
-            updated=now,
-            proposals=proposals,
-            channels=list(result),
-            providers=providers.provider_status(cfg),
-        ),
+        {
+            "healthy": healthy,
+            "updated": now,
+            "proposals": proposals,
+            "channels": list(result),
+            "providers": providers.provider_status(cfg),
+        },
     )
     if not valid or not cfg["channels"] or env.get("AUTO_REQUEST") != "true":
         return
@@ -413,7 +418,8 @@ def submit_proposals(db, cfg, now, proposals):
 def poll_imports(db, lineup, now):
     """Check new imports without another EPG fetch, search or cleanup pass."""
     if not db.execute(
-        "SELECT 1 FROM jobs WHERE state='Pending' AND created>=?", (now - 86400,)
+        "SELECT 1 FROM jobs WHERE state IN ('Pending','Failed') AND created>=?",
+        (now - 86400,),
     ).fetchone():
         return
     slots = [s for ch in lineup.values() for s in ch["slots"]]
