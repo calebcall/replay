@@ -1,6 +1,7 @@
 """Build a playout timeline without changing the guide used for acquisition."""
 
 import math
+import zlib
 from collections import defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -88,6 +89,82 @@ def candidates(library, managed):
     return pool
 
 
+class FillIn:
+    """Choose library programs for long gaps, similar to the channel's own listings."""
+
+    # Do not repeat a program within half a day.
+    REPEAT = 43200
+    # Leave short breaks alone and skip shorts and trailers.
+    SHORTEST = 900
+
+    def __init__(self, catalog, slots, previous, day):
+        self.catalog = catalog
+        self.day = day
+        self.guide = [
+            s for s in slots if s["kind"] in ("series", "movie") and s.get("genres")
+        ]
+        # Keep earlier picks so a refresh does not reshuffle the published guide.
+        self.prior = {s["start"]: s["path"] for s in previous if s.get("fill")}
+        self.scheduled = {playback(s)["path"] for s in slots}
+        self.aired = {}
+        self.matches = {}
+        self.unavailable = set()
+
+    def similar(self, slot, kind):
+        key = kind, tuple(slot["genres"]), slot.get("rating", "")
+        if key not in self.matches:
+            wanted = dict(slot, kind=kind)
+            self.matches[key] = [
+                (len(shared), item)
+                for item in self.catalog
+                if item["path"] not in self.scheduled
+                and item.get("measured", 0) >= self.SHORTEST
+                and (shared := broadcast.shared_genres(wanted, item))
+            ]
+        return key, self.matches[key]
+
+    def pick(self, start, end, recent):
+        if end - start <= self.SHORTEST:
+            return None
+        nearest = sorted(self.guide, key=lambda s: abs(s["start"] - start))
+        tried = set()
+        for other in (False, True):
+            for slot in nearest:
+                kind = slot["kind"]
+                if other:
+                    kind = "movie" if kind == "series" else "series"
+                key, items = self.similar(slot, kind)
+                if key in tried:
+                    continue
+                tried.add(key)
+                options = [
+                    (overlap, item)
+                    for overlap, item in items
+                    # Round up because Sonarr and Radarr report whole seconds.
+                    if start + item["measured"] + 1 <= end
+                    and item["path"] not in self.unavailable
+                    and start - recent.get(item["path"], -math.inf) >= self.REPEAT
+                ]
+                while options:
+                    best = min(options, key=lambda o: self.rank(start, *o))
+                    item = best[1]
+                    if broadcast.available(item):
+                        self.aired[item["title"]] = start
+                        return item
+                    self.unavailable.add(item["path"])
+                    options.remove(best)
+
+    def rank(self, start, overlap, item):
+        path = item["path"]
+        return (
+            path != self.prior.get(start),
+            self.aired.get(item["title"], -1),
+            -overlap,
+            zlib.crc32(f"{self.day(start)}{path}".encode()),
+            path,
+        )
+
+
 def daily_pack(
     group,
     pool,
@@ -99,11 +176,13 @@ def daily_pack(
     bonus_length,
     following,
     warm,
+    fill=None,
 ):
     """Spend earned time without displacing later playable listings."""
     lengths = [length(playback(s)["path"]) if playback(s)["path"] else 0 for s in group]
     remaining = sum(lengths)
     shows = {}
+    streak = 0
     upcoming = defaultdict(list)
     offset = 0
     for slot, seconds in zip(group, lengths):
@@ -119,6 +198,8 @@ def daily_pack(
             cursor += seconds
             recent[play["path"]] = cursor
             yield dict(slot, start=cursor - seconds, end=cursor, source_end=slot["end"])
+        if seconds:
+            streak = 0
         if series(slot):
             name = normalize(play["title"])
             shows.pop(name, None)
@@ -153,32 +234,56 @@ def daily_pack(
                             show["title"],
                         )
                     )
-            choices = sorted(options)[:16]
-            for number, (*_, season, episode, path, title) in enumerate(choices):
-                if number % broadcast.PROBES == 0:
-                    warm(c[-2] for c in choices[number : number + broadcast.PROBES])
-                duration = bonus_length(path)
-                if not duration or cursor + duration > limit:
-                    continue
-                reserved.add(path)
-                cursor += duration
-                recent[path] = cursor
-                yield dict(
-                    start=cursor - duration,
-                    end=cursor,
-                    title=title,
-                    kind="series",
-                    season=season,
-                    episode=episode,
-                    year=0,
-                    path=path,
-                    status="Bonus episode",
-                    bonus=True,
-                    source_end=slot["end"],
-                )
-                break
+            options.sort()
+
+            def bonus(choices):
+                for number, (*_, season, episode, path, title) in enumerate(choices):
+                    if number % broadcast.PROBES == 0:
+                        warm(c[-2] for c in choices[number : number + broadcast.PROBES])
+                    duration = bonus_length(path)
+                    if duration and cursor + duration <= limit:
+                        return dict(
+                            title=title,
+                            kind="series",
+                            season=season,
+                            episode=episode,
+                            year=0,
+                            path=path,
+                            status="Bonus episode",
+                        ), duration
+
+            def fill_in():
+                item = fill and fill.pick(cursor, limit, recent)
+                if item:
+                    keys = ("title", "kind", "season", "episode", "year", "path")
+                    return dict(
+                        {k: item[k] for k in keys}, status="Fill-in", fill=True
+                    ), item["measured"] + 1
+
+            if fill:
+                # Vary long gaps, and prefer unused library programs over reruns.
+                fresh = [o for o in options if not o[0]]
+                reruns = [o for o in options if o[0]]
+                choice = None
+                if streak < 4:
+                    choice = bonus(fresh[:16])
+                choice = choice or fill_in() or bonus((fresh + reruns)[:16])
             else:
+                choice = bonus(options[:16])
+            if not choice:
                 break
+            program, duration = choice
+            streak = 0 if program.get("fill") else streak + 1
+            reserved.add(program["path"])
+            cursor += duration
+            recent[program["path"]] = cursor
+            yield dict(
+                program,
+                start=cursor - duration,
+                end=cursor,
+                bonus=True,
+                source_end=slot["end"],
+            )
     if cursor < boundary:
         yield idle(cursor, boundary)
 
@@ -251,7 +356,7 @@ def pack(group, pool, reserved, length, bonus, cursor, warm):
         yield idle(cursor, boundary)
 
 
-def schedule(source, library, cfg, previous, now, managed=()):
+def schedule(source, library, cfg, previous, now, managed=(), catalog=(), rules=None):
     mode = cfg["timing"]
     zone = ZoneInfo(cfg["resync_zone"])
     clock = tuple(map(int, cfg["resync_time"].split(":")))
@@ -305,13 +410,22 @@ def schedule(source, library, cfg, previous, now, managed=()):
         recent = {
             p: end
             for p, end in previous.get(key, {}).get("recent", {}).items()
-            if end > now - 7200
+            if end > now - FillIn.REPEAT
         }
         for s in old:
             if s["start"] <= now and playback(s)["path"]:
                 recent[playback(s)["path"]] = s["end"]
-        if mode == "daily":
+        if mode in ("bonus", "daily"):
             result[key]["recent"] = recent.copy()
+        fill = None
+        if (
+            catalog
+            and mode in ("bonus", "daily")
+            and (rules or {}).get(key, broadcast.DEFAULT_RULE) == "smart"
+        ):
+            fill = FillIn(
+                catalog, channel["slots"], old, lambda start: day(start, zone, clock)
+            )
         current = next((s for s in old if s["start"] <= now < s["end"]), None)
         cutoff = (
             current.get("source_end", current.get("block_end", 0)) if current else 0
@@ -399,6 +513,7 @@ def schedule(source, library, cfg, previous, now, managed=()):
                     bonus_length,
                     following,
                     warm,
+                    fill,
                 ):
                     if s.get("idle"):
                         s["consumed"] = (
@@ -407,7 +522,32 @@ def schedule(source, library, cfg, previous, now, managed=()):
                     out.append(dict(s, block_end=boundary, timing=mode))
                 continue
             if not playback(first)["path"]:
-                out.extend(dict(s) for s in group)
+                end = group[-1]["end"]
+                filled = []
+                if fill:
+                    filled = list(
+                        daily_pack(
+                            group,
+                            {},
+                            reserved,
+                            length,
+                            start,
+                            recent,
+                            end,
+                            bonus_length,
+                            set(),
+                            warm,
+                            fill,
+                        )
+                    )
+                if any(s.get("fill") for s in filled):
+                    # Keep the gap's end so a refresh retains the whole block.
+                    out.extend(
+                        dict(s, block_end=end, source_end=end, timing=mode)
+                        for s in filled
+                    )
+                else:
+                    out.extend(dict(s) for s in group)
                 continue
             for s in pack(
                 group, pool, reserved, length, mode in ("bonus", "daily"), start, warm

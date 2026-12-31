@@ -151,6 +151,7 @@ def refresh():
                     s["status"] = f"Silo {e.response.status_code}"
                     failures += 1
             managed = {}
+            progress.stage("Finding substitutes")
             pool = catalog_pool.load(result, rules) if files else ()
 
             active_hours = cfg["hours"]
@@ -179,7 +180,14 @@ def refresh():
                         managed.values(),
                     )
                 timeline = blocks.schedule(
-                    result, library, cfg, snapshot, int(time.time()), managed.values()
+                    result,
+                    library,
+                    cfg,
+                    snapshot,
+                    int(time.time()),
+                    managed.values(),
+                    catalog=pool,
+                    rules=rules,
                 )
                 return [
                     s for ch in timeline.values() for s in ch["slots"] if s.get("bonus")
@@ -288,6 +296,7 @@ def home():
         jobs=jobs,
         cfg=cfg,
         rules=rules,
+        default_rule=broadcast.DEFAULT_RULE,
         playback=playback,
         admin=True,
         hours=active_hours,
@@ -423,7 +432,9 @@ def guide():
                 s["title"] if s["path"] or s.get("idle") else break_title(ch)
             )
             if s.get("bonus"):
-                ET.SubElement(p, "desc").text = "Bonus episode"
+                ET.SubElement(p, "desc").text = (
+                    "Fill-in program" if s.get("fill") else "Bonus episode"
+                )
             if s["path"] and s["season"]:
                 ET.SubElement(
                     p, "episode-num", system="xmltv_ns"

@@ -157,6 +157,86 @@ class Blocks(unittest.TestCase):
         new = self.build("daily", previous={"a": {"slots": old}}, now=1600)
         self.assertEqual(new, old[1:])
 
+    def fill_catalog(self, shows=5, count=8):
+        folder = self.root / "TVShows"
+        items = []
+        for show in range(shows):
+            for n in range(1, count + 1):
+                path = folder / f"Library {show}" / f"S01E{n:02d}.mkv"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"episode")
+                items.append(
+                    dict(
+                        title=f"Library {show}",
+                        kind="series",
+                        season=1,
+                        episode=n,
+                        year=2000,
+                        path=str(path),
+                        root=self.root,
+                        size=7,
+                        measured=1259,
+                        rating="TV-PG",
+                        genres={"comedy"},
+                    )
+                )
+        return items
+
+    def fill(self, mode, catalog, previous=None, now=0, rule="smart"):
+        return blocks.schedule(
+            self.source,
+            Library(self.root, self.slots),
+            dict(manager.DEFAULT, timing=mode),
+            previous or {},
+            now,
+            catalog=catalog,
+            rules={"a": rule},
+        )
+
+    def test_library_programs_fill_long_gaps(self):
+        catalog = self.fill_catalog()
+        for s in self.slots:
+            s.update(genres=["comedy"], rating="TV-14")
+        # Six hours where no listing has a file, including one without details.
+        for n, s in enumerate(self.slots):
+            s.update(start=n * 5400, end=(n + 1) * 5400, path=None, status="Unmatched")
+        self.slots[2].update(kind="", genres=[])
+        for mode in ("daily", "bonus"):
+            built = self.fill(mode, catalog)
+            slots = built["a"]["slots"]
+            self.assertEqual((slots[0]["start"], slots[-1]["end"]), (0, 27000))
+            for left, right in zip(slots, slots[1:]):
+                self.assertEqual(left["end"], right["start"])
+            gaps = [s["end"] - s["start"] for s in slots if not s["path"]]
+            self.assertLess(max(gaps, default=0), 1260)
+            filled = [s for s in slots if s["path"]]
+            self.assertTrue(all(s["fill"] and s["bonus"] for s in filled))
+            self.assertEqual(len({s["path"] for s in filled}), len(filled))
+            self.assertEqual(len({s["title"] for s in filled[:5]}), 5)
+            # A refresh keeps what is playing and what was already published.
+            now = filled[2]["start"] + 60
+            again = self.fill(mode, catalog, built, now)["a"]["slots"]
+            self.assertEqual(
+                [(s["start"], s["path"]) for s in again],
+                [(s["start"], s["path"]) for s in slots if s["end"] > now],
+            )
+        for mode, rule in (("fixed", "smart"), ("compact", "smart"), ("daily", "off")):
+            slots = self.fill(mode, catalog, rule=rule)["a"]["slots"]
+            self.assertFalse(any(s["path"] for s in slots))
+
+    def test_fill_skips_changed_files_and_scheduled_programs(self):
+        catalog = self.fill_catalog(1, 3)
+        for s in self.slots:
+            s.update(genres=["comedy"], rating="TV-14")
+        self.slots[2].update(path=None, status="No file match")
+        self.slots[4].update(path=catalog[0]["path"])
+        self.files[catalog[0]["path"]] = 1259
+        Path(catalog[1]["path"]).write_bytes(b"replaced file")
+        slots = self.fill("bonus", catalog)["a"]["slots"]
+        self.assertEqual(
+            [s["path"] for s in slots if s.get("fill")], [catalog[2]["path"]]
+        )
+
     def test_daily_managed_bonus_and_new_import_during_idle(self):
         p = Path(self.add("Example", 8, 1320, False))
         st = p.stat()

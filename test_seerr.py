@@ -120,7 +120,9 @@ class SeerrTests(TestCase):
     def test_season_lifecycle(self):
         self.assertEqual(self.submit().status_code, 303)
         self.assertEqual(self.posts, [dict(mediaType="tv", mediaId=12, seasons=[1])])
-        self.assertIn(b"Request entire season", self.client.get("/requests?view=missing").data)
+        self.assertIn(
+            b"Request entire season", self.client.get("/requests?view=missing").data
+        )
         self.assertEqual(self.submit().status_code, 409)
         self.assertEqual(len(self.posts), 1)
         for req, state, expected in [

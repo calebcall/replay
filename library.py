@@ -4,7 +4,7 @@ import os
 from collections import defaultdict
 from pathlib import Path
 
-from broadcast import smart_choice
+from broadcast import DEFAULT_RULE, smart_choice
 from naming import (
     EXTRA,
     VIDEO,
@@ -218,7 +218,7 @@ def schedule_alternates(
             )
     add_managed_episodes(episodes, managed, wanted)
     for key, ch in lineup.items():
-        mode = rules.get(key, "series")
+        mode = rules.get(key, DEFAULT_RULE)
         if mode == "off":
             continue
         pool = [s for s in ch["slots"] if s["path"] and s["status"] == "Ready"]

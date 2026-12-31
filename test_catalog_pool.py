@@ -18,6 +18,7 @@ class CatalogPoolTests(TestCase):
         self.enterContext(patch.object(providers, "roots", return_value=self.roots))
         self.enterContext(patch.object(providers, "is_shared", return_value=True))
         self.api = self.enterContext(patch.object(providers, "api"))
+        self.enterContext(patch.dict(catalog_pool.cached, clear=True))
         self.target = slot()
         self.feed = {"a": {"slots": [self.target]}}
         self.rules = {"a": "smart"}
@@ -42,11 +43,32 @@ class CatalogPoolTests(TestCase):
             airDate="2002-01-01",
         )
 
+    def serve(self, series=(), movies=(), episodes=()):
+        routes = {"/series": series, "/movie": movies, "/episode": episodes}
+        self.api.side_effect = lambda provider, method, route, **_: list(routes[route])
+
+    def requested(self, route):
+        return sum(c.args[2] == route for c in self.api.call_args_list)
+
+    def test_guide_genre_names(self):
+        cartoon = dict(slot(), genres=["animated", "sitcom"], rating="TV-14")
+        item = dict(slot(), genres={"animation", "comedy"}, rating="TV-14")
+        self.assertEqual(
+            broadcast.shared_genres(cartoon, item), {"animation", "comedy"}
+        )
+        self.assertFalse(broadcast.shared_genres(slot(rating="TV-14"), item))
+
     def test_off_guide(self):
-        self.api.side_effect = [[self.base], [self.episode]]
+        self.serve(series=[self.base], episodes=[self.episode])
         pool = catalog_pool.load(self.feed, self.rules)
         self.assertEqual(pool[0]["year"], 2002)
-        self.assertEqual([c.args[1] for c in self.api.call_args_list], ["GET", "GET"])
+        self.assertEqual({c.args[1] for c in self.api.call_args_list}, {"GET"})
+        # An unchanged series is not downloaded again.
+        self.assertEqual(catalog_pool.load(self.feed, {}), pool)
+        self.assertEqual(self.requested("/episode"), 1)
+        self.base["statistics"]["episodeFileCount"] = 2
+        catalog_pool.load(self.feed, {})
+        self.assertEqual(self.requested("/episode"), 2)
         schedule_alternates(
             self.feed, SimpleNamespace(files={}), self.rules, catalog=pool
         )
@@ -57,28 +79,30 @@ class CatalogPoolTests(TestCase):
     def test_movie(self):
         self.target.update(kind="movie", genres=["comedy"], end=7200)
         self.file["mediaInfo"]["runTime"] = "1:42:00"
-        self.api.return_value = [
-            dict(self.base, certification="PG", hasFile=True, movieFile=self.file)
-        ]
+        self.serve(
+            movies=[
+                dict(self.base, certification="PG", hasFile=True, movieFile=self.file)
+            ]
+        )
         pool = catalog_pool.load(self.feed, self.rules)
         self.assertEqual(pool[0]["measured"], 6120)
         self.assertEqual(self.api.call_args.args, ("radarr", "GET", "/movie"))
 
     def test_skip_ineligible(self):
-        self.api.side_effect = [
-            [
+        self.serve(
+            series=[
                 self.base,
                 dict(self.base, certification="TV-MA"),
                 dict(self.base, genres=["Animation", "Comedy"]),
             ],
-            [
+            episodes=[
                 self.episode,
                 dict(self.episode, episodeNumber=3),
                 dict(self.episode, episodeFileId=8, seasonNumber=0),
             ],
-        ]
+        )
         self.assertEqual(catalog_pool.load(self.feed, self.rules), [])
-        self.assertEqual(self.api.call_count, 2)
+        self.assertEqual(self.requested("/episode"), 1)
 
     def test_paths(self):
         for path in ["/else/x.mkv", "/remote/../x.mkv", "/remote/x.iso"]:
@@ -95,7 +119,7 @@ class CatalogPoolTests(TestCase):
         )
 
     def test_no_lookup_and_outage(self):
-        self.assertEqual(catalog_pool.load(self.feed, {}), [])
+        self.assertEqual(catalog_pool.load(self.feed, {"a": "off"}), [])
         self.api.assert_not_called()
         self.api.side_effect = providers.Hold("offline")
         with self.assertLogs(level="WARNING"):

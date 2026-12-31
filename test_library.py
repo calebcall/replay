@@ -61,7 +61,7 @@ class LibraryTests(TestCase):
             lineup = {"sample": {"slots": slots}}
             schedule_alternates(lineup, lib, {"sample": "off"})
             self.assertIsNone(playback(slots[1])["path"])
-            schedule_alternates(lineup, lib, {})
+            schedule_alternates(lineup, lib, {"sample": "series"})
             self.assertEqual(playback(slots[1])["episode"], 1)
             self.assertIsNone(playback(slots[2])["path"])
             schedule_alternates(lineup, lib, {"sample": "channel"})

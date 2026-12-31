@@ -278,7 +278,7 @@ class SharedCleanup(TestCase):
             self.now + 9000,
             defer_requests=True,
             select_alternates=lambda imports: library.schedule_alternates(
-                lineup, SimpleNamespace(files={}), {}, managed=imports
+                lineup, SimpleNamespace(files={}), {"a": "series"}, managed=imports
             ),
         )
         self.assertEqual(library.playback(slot)["path"], str(self.path))
@@ -301,7 +301,7 @@ class SharedCleanup(TestCase):
             lineup,
             self.now + 120,
             lambda imports: library.schedule_alternates(
-                lineup, SimpleNamespace(files={}), {}, managed=imports
+                lineup, SimpleNamespace(files={}), {"a": "series"}, managed=imports
             ),
         )
         self.assertEqual(slot["alternate"]["path"], str(self.path))

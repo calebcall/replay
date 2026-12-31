@@ -2,13 +2,18 @@
 
 import logging
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from pathlib import Path
 
 import requests
 
+import connections
 import providers
-from broadcast import shared_genres
+from broadcast import DEFAULT_RULE, shared_genres
 from library import VIDEO
+
+cached = {}
 
 
 def duration(value):
@@ -43,9 +48,29 @@ def candidate(base, file, roots, episode=None):
     return item
 
 
+def episodes(row):
+    """Return a series' episodes, reusing them until its files change."""
+    stats = row["statistics"]
+    key = connections.get("SONARR_URL"), row["id"]
+    version = stats["episodeFileCount"], stats.get("sizeOnDisk")
+    if key not in cached or cached[key][0] != version:
+        cached[key] = (
+            version,
+            providers.api(
+                "sonarr",
+                "GET",
+                "/episode",
+                seriesId=row["id"],
+                includeEpisodeFile="true",
+            ),
+        )
+    return cached[key][1]
+
+
 def entries(provider, slots):
     roots = providers.roots(provider)
     series = provider == "sonarr"
+    shows = []
     for row in providers.api(provider, "GET", "/series" if series else "/movie"):
         base = dict(
             kind="series" if series else "movie",
@@ -61,36 +86,41 @@ def entries(provider, slots):
         if not series:
             if row.get("hasFile") and row.get("movieFile"):
                 yield candidate(base, row["movieFile"], roots)
-            continue
-        if not (row.get("statistics") or {}).get("episodeFileCount"):
-            continue
-        episodes = providers.api(
-            provider, "GET", "/episode", seriesId=row["id"], includeEpisodeFile="true"
-        )
-        counts = Counter(e.get("episodeFileId") for e in episodes)
-        for e in episodes:
-            fid = e.get("episodeFileId")
-            if (
-                fid
-                and counts[fid] == 1
-                and e.get("hasFile")
-                and e.get("episodeFile")
-                and e.get("seasonNumber")
-                and e.get("episodeNumber")
-            ):
-                yield candidate(base, e["episodeFile"], roots, e)
+        elif (row.get("statistics") or {}).get("episodeFileCount"):
+            shows.append((base, row))
+    # Worker threads need this refresh's view of the connection settings.
+    tasks = [(copy_context(), row) for _, row in shows]
+    with ThreadPoolExecutor(4) as workers:
+        found = workers.map(lambda task: task[0].run(episodes, task[1]), tasks)
+        for (base, _), listed in zip(shows, found):
+            counts = Counter(e.get("episodeFileId") for e in listed)
+            for e in listed:
+                fid = e.get("episodeFileId")
+                if (
+                    fid
+                    and counts[fid] == 1
+                    and e.get("hasFile")
+                    and e.get("episodeFile")
+                    and e.get("seasonNumber")
+                    and e.get("episodeNumber")
+                ):
+                    yield candidate(base, e["episodeFile"], roots, e)
 
 
 def load(channels, rules):
+    """Index library files that share a genre with a Smart channel that has gaps."""
+    wanted = {}
+    for key, ch in channels.items():
+        if rules.get(key, DEFAULT_RULE) != "smart" or all(
+            s["path"] for s in ch["slots"]
+        ):
+            continue
+        for s in ch["slots"]:
+            if s["kind"] and s.get("genres"):
+                wanted[tuple(s["genres"]), s.get("rating", "")] = s
     pool = []
     for kind, provider in (("series", "sonarr"), ("movie", "radarr")):
-        slots = [
-            s
-            for key, ch in channels.items()
-            if rules.get(key) == "smart"
-            for s in ch["slots"]
-            if s["kind"] == kind and s["status"] == "No file match" and s.get("genres")
-        ]
+        slots = [dict(s, kind=kind) for s in wanted.values()]
         if not slots or not providers.is_shared(provider):
             continue
         try:

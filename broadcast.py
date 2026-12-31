@@ -23,6 +23,11 @@ RATINGS = {
     "NC17": 5,
 }
 
+# Channels without a saved rule can use similar programming from the library.
+DEFAULT_RULE = "smart"
+# Guide genres that Sonarr and Radarr name differently.
+GENRES = {"animated": {"animation"}, "crime drama": {"crime", "drama"}}
+
 # Keep load on network shares modest.
 PROBES = 4
 
@@ -95,6 +100,7 @@ def shared_genres(slot, item):
     if item["kind"] != slot["kind"] or item["title"].lower().startswith("live:"):
         return set()
     source = set(slot.get("genres", []))
+    source.update(*(GENRES.get(genre, ()) for genre in list(source)))
     genres = set(item.get("genres", []))
     shared = source & genres
     # Sonarr groups sitcoms under comedy. Keep children's and animated shows
