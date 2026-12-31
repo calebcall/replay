@@ -31,14 +31,32 @@ def register(app):
                 if "once" in request.form:
                     try:
                         manager.request_once(
-                            db, request.form["once"], int(request.form["tvdb"])
+                            db,
+                            request.form["once"],
+                            int(
+                                request.form.get("provider_id") or request.form["tvdb"]
+                            ),
                         )
                     except providers.Hold as exc:
                         abort(409, str(exc))
                     except (ValueError, requests.RequestException):
-                        abort(400, "Check the TVDB ID and Sonarr connection")
+                        abort(400, "Check the provider ID and connection")
                     wake.set()
                     return redirect("./manage#history", 303)
+                if "alternate" in request.form:
+                    channel = request.form["alternate"]
+                    mode = request.form.get("mode")
+                    if channel not in cfg["channels"] or mode not in (
+                        "off",
+                        "series",
+                        "channel",
+                    ):
+                        abort(400)
+                    rules = manager.load(db, "alternates", {})
+                    rules[channel] = mode
+                    manager.save(db, "alternates", rules)
+                    wake.set()
+                    return redirect("./?saved=1", 303)
                 if "refresh" in request.form:
                     wake.set()
                     return redirect("./manage#history", 303)
@@ -51,12 +69,20 @@ def register(app):
                 else:
                     try:
                         new = manager.validate(request.form)
+                        interval = int(
+                            request.form.get(
+                                "interval", os.getenv("REFRESH_SECONDS", "1800")
+                            )
+                        )
+                        if not 60 <= interval <= 86400:
+                            raise ValueError("Invalid interval")
                     except (ValueError, KeyError, TypeError):
                         abort(
                             400,
                             "Check the numeric limits, provider choices and ID mappings.",
                         )
                     db.execute("UPDATE jobs SET candidate=0")
+                    manager.save(db, "refresh_seconds", interval)
                     manager.save(db, "config", new)
                 wake.set()
                 return redirect("./manage?saved=1", 303)
@@ -64,6 +90,9 @@ def register(app):
             return render_template(
                 "manage.html",
                 cfg=cfg,
+                interval=manager.load(
+                    db, "refresh_seconds", os.getenv("REFRESH_SECONDS", "1800")
+                ),
                 options=manager.OPTIONS,
                 limits=manager.LIMITS,
                 mapping=json.dumps(cfg["mapping"], indent=2),

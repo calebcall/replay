@@ -324,32 +324,40 @@ def request_once(db, key, tid):
     cfg = settings(db)
     report = load(db, "report", {})
     providers.require(
-        cfg["series"] == "sonarr"
-        and cfg["channels"]
-        and report.get("healthy")
-        and now - report["updated"] < 86400,
+        cfg["channels"] and report.get("healthy") and now - report["updated"] < 86400,
         "Refresh the guide before requesting",
     )
     j = next((x for x in report["proposals"] if x["key"] == key), None)
     providers.require(
         j
-        and j["provider"] == "sonarr"
-        and j["kind"] == "series"
-        and j["episode"] > 0
+        and cfg[j["kind"]] == j["provider"]
+        and (
+            (j["provider"] == "sonarr" and j["kind"] == "series" and j["episode"] > 0)
+            or (j["provider"] == "radarr" and j["kind"] == "movie" and j["year"])
+        )
         and j["last_end"] > now,
-        "No matching upcoming episode",
+        "No matching upcoming programme",
     )
     providers.require(
-        0 < tid < 2**31 and (not j["external"] or j["external"] == tid), "Check TVDB ID"
+        0 < tid < 2**31 and (not j["external"] or j["external"] == tid),
+        "Check provider ID",
     )
-    hits = providers.api("sonarr", "GET", "/series/lookup", term=f"tvdb:{tid}")
+    tv = j["provider"] == "sonarr"
+    field = "tvdbId" if tv else "tmdbId"
+    hits = providers.api(
+        j["provider"],
+        "GET",
+        "/series/lookup" if tv else "/movie/lookup",
+        term=f"{j['identifier']}:{tid}",
+    )
     providers.require(
         len(hits) == 1
-        and hits[0]["tvdbId"] == tid
-        and hits[0]["title"].casefold() == j["title"].casefold(),
-        "Sonarr title does not match the guide",
+        and hits[0][field] == tid
+        and hits[0]["title"].casefold() == j["title"].casefold()
+        and (tv or hits[0].get("year") == j["year"]),
+        "Provider title does not match the guide",
     )
-    j.update(external=tid, quality=cfg["series_quality"])
+    j.update(external=tid, quality=cfg[j["kind"] + "_quality"])
     db.execute("BEGIN IMMEDIATE")
     submit_proposals(db, cfg, now, [j])
     if db.in_transaction:

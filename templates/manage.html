@@ -22,13 +22,16 @@ strong{display:block;font-size:24px;font-weight:550}.line{border-bottom:1px soli
 {% if report.providers %}<section><h2>Shared providers</h2>
 {% for provider,status in report.providers.items() %}<div class="line"><b>{{provider|capitalize}}</b><span>{{status}}</span></div>{% endfor %}
 <p>Existing titles stay protected. Rewind can only search its own tagged additions. File deletion is blocked on shared instances.</p></section>{% endif %}
-<details><summary>Configure providers &amp; limits</summary>
+<details id="settings"><summary>Configure channels, providers &amp; limits</summary>
 <p>Provider credentials stay in deployment settings. Saving changes refreshes the lineup. The deployment switches control whether requests and deletions can run.</p>
 <p>{% for p,v in connected.items() %}{{p|capitalize}} · {{'configured' if v else 'no credentials'}} &nbsp; {% endfor %}</p>
 <form method="post">
 <div class="grid">{% for k,opts in options.items() %}<label>{{'TV shows' if k=='series' else 'Movies'}}<select name="{{k}}">{% for opt in opts %}<option value="{{opt}}" {{'selected' if cfg[k]==opt}}>{{opt|capitalize}}</option>{% endfor %}</select></label>{% endfor %}</div>
 <div class="grid">{% for k,title in [('hours','Lookahead · hours'),('grace','Retention · hours'),('daily','Requests per UTC day'),('budget','Storage limit · GB'),('series_quality','Sonarr profile ID'),('movie_quality','Radarr profile ID')] %}<label>{{title}}<input name="{{k}}" type="number" required min="{{limits[k][0]}}" max="{{limits[k][1]}}" value="{{cfg[k]}}"></label>{% endfor %}</div>
-<label>XMLTV channel IDs, comma separated<input name="channels" required value="{{cfg.channels|join(', ')}}"></label>
+<label>Refresh interval in seconds<input name="interval" type="number" min="60" max="86400" value="{{interval}}"></label>
+<label>Find a channel in the deployment’s XMLTV feed<input id="find" type="search" placeholder="Search by channel name or ID"></label>
+<div id="results"></div>
+<label>XMLTV channel IDs, comma separated<input id="channels" name="channels" required value="{{cfg.channels|join(', ')}}"></label>
 <p>Sonarr targets episodes using TVDB IDs. Seerr and Silo request seasons using TMDB IDs. Movies use TMDB. Only mapped titles can submit.</p>
 <label>Approved titles · JSON<textarea name="mapping" rows="5">{{mapping}}</textarea></label>
 <small>Example &nbsp; <code>{"series:The Office":{"tmdb":2316,"tvdb":73244},"movie:Heat:1995":{"tmdb":949}}</code></small>
@@ -47,4 +50,24 @@ strong{display:block;font-size:24px;font-weight:550}.line{border-bottom:1px soli
 <label>Management key<input type="password" name="password" required></label>
 <button name="once" value="{{j.key}}">Request episode</button></form></details>{% endif %}
 </div>{% else %}<p>No missing groups from the latest scan.</p>{% endfor %}</section>
-<script>document.querySelectorAll('time').forEach(t=>t.textContent=t.dataset.t?new Date(t.dataset.t*1000).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'Awaiting scan')</script></html>
+<script>
+if(location.hash==='#settings')document.querySelector('#settings').open=true;
+const search=document.querySelector('#find'),ids=document.querySelector('#channels'),results=document.querySelector('#results');
+let catalog;
+search.oninput=async()=>{
+ try{
+ catalog??=Object.entries(await (await fetch('./catalog.json')).json());
+ const term=search.value.trim().toLowerCase();
+ results.replaceChildren();
+ if(!term)return;
+ for(const [id,name] of catalog.filter(pair=>pair.join(' ').toLowerCase().includes(term)).slice(0,12)){
+ const btn=document.createElement('button');btn.type='button';
+ const selected=new Set(ids.value.split(',').map(x=>x.trim()).filter(Boolean));
+ btn.textContent=(selected.has(id)?'Remove ':'Add ')+name+' · '+id;
+ btn.onclick=()=>{if(selected.has(id))selected.delete(id);else selected.add(id);ids.value=[...selected].join(', ');search.oninput()};
+ results.append(btn,' ');
+ }
+ if(!results.children.length)results.textContent='No channels found';
+ }catch{results.textContent='Channel list unavailable'}
+};
+document.querySelectorAll('time').forEach(t=>t.textContent=t.dataset.t?new Date(t.dataset.t*1000).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'Awaiting scan')</script></html>

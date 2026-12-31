@@ -13,7 +13,7 @@ from waitress import serve
 
 import controls
 import manager
-from library import Library, coverage
+from library import Library, coverage, playback, schedule_alternates
 from lineup import DATA, SOURCE, Silo, env, parse, read_feed
 
 app = Flask(__name__)
@@ -23,6 +23,7 @@ base = env.get("BASE_URL", "http://127.0.0.1:8787").rstrip("/")
 snapshot = {}
 problem = ""
 updated = 0
+catalog = {}
 capacity = threading.BoundedSemaphore(4)
 
 
@@ -90,17 +91,27 @@ def demo(now):
 
 
 def refresh():
-    global snapshot, problem, updated, active_hours
+    global snapshot, problem, updated, active_hours, catalog
     DATA.mkdir(exist_ok=True, parents=True)
     while True:
         try:
+            interval = (
+                max(60, int(env.get("REFRESH_SECONDS", "1800"))) if SOURCE else 60
+            )
             now = int(time.time())
             if SOURCE:
                 with closing(manager.connect()) as db:
                     cfg = manager.settings(db)
-                result = parse(
-                    read_feed(SOURCE), now, set(cfg["channels"]), cfg["hours"]
-                )
+                    rules = manager.load(db, "alternates", {})
+                    interval = manager.load(db, "refresh_seconds", interval)
+                feed = read_feed(SOURCE)
+                catalog = {
+                    c.get("id"): c.findtext("display-name", c.get("id"))
+                    for c in feed.findall("channel")
+                    if c.get("id")
+                }
+                result = parse(feed, now, set(cfg["channels"]), cfg["hours"])
+                del feed
                 if not result:
                     raise ValueError("No valid upcoming slots")
                 slots = [s for ch in result.values() for s in ch["slots"]]
@@ -121,6 +132,8 @@ def refresh():
                         failures += 1
                 with closing(manager.connect()) as db:
                     manager.run(db, result, cfg, now, not failures)
+                if files:
+                    schedule_alternates(result, silo, rules)
                 active_hours = cfg["hours"]
             else:
                 result = demo(now)
@@ -139,7 +152,6 @@ def refresh():
                     manager.save(db, "report", dict(report, healthy=False))
             except Exception:
                 logging.error("Cannot update scan status")
-        interval = max(60, int(env.get("REFRESH_SECONDS", "1800"))) if SOURCE else 60
         deadline = time.monotonic() + interval
         while not controls.wake.wait(min(60, max(0, deadline - time.monotonic()))):
             if time.monotonic() >= deadline:
@@ -155,17 +167,94 @@ def refresh():
 
 @app.get("/")
 def home():
+    now = int(time.time())
+    with closing(manager.connect()) as db:
+        cfg = manager.settings(db)
+        report = manager.load(db, "report", {})
+        jobs = db.execute("SELECT * FROM jobs ORDER BY id DESC").fetchall()
+        rules = manager.load(db, "alternates", {})
+    rows = []
+    for key, ch in snapshot.items():
+        slots = [s for s in ch["slots"] if s["end"] > now]
+
+        def duration(s):
+            return max(
+                0, min(s["end"], now + active_hours * 3600) - max(now, s["start"])
+            )
+
+        rows.append(
+            dict(
+                key=key,
+                name=ch["name"],
+                slots=slots,
+                seconds=sum(map(duration, slots)),
+                matched=sum(duration(s) for s in slots if s["path"]),
+                filled=sum(
+                    duration(s) for s in slots if not s["path"] and playback(s)["path"]
+                ),
+            )
+        )
     return render_template(
         "index.html",
-        lineup=snapshot,
+        rows=rows,
+        report=report,
+        jobs=jobs,
+        cfg=cfg,
+        rules=rules,
+        playback=playback,
+        admin=bool(env.get("ADMIN_SHA256")),
+        hours=active_hours,
+        label=manager.label,
+        proposals={
+            (j["label"], j["season"], j["episode"]): j
+            for j in report.get("proposals", [])
+        },
         files=env.get("MATCH_MODE") == "files",
         error=problem,
         demo=not SOURCE,
         base=base,
         auto=SOURCE and env.get("AUTO_REQUEST") == "true",
         updated=updated,
-        now=time.time(),
+        now=now,
     )
+
+
+@app.get("/catalog.json")
+def channels():
+    return catalog
+
+
+@app.get("/preview/<key>/<int:start>.mp4")
+def preview(key, start):
+    slot = next(
+        (s for s in snapshot.get(key, {}).get("slots", []) if s["start"] == start), None
+    )
+    if not slot or not playback(slot)["path"]:
+        abort(404)
+    if not capacity.acquire(False):
+        abort(503)
+    try:
+        duration = min(15, slot["end"] - slot["start"])
+        seek = 0
+        cmd = encoder(
+            playback(slot)["path"], seek, min(duration, slot["end"] - start - seek), 0
+        )
+        del cmd[cmd.index("-re") : cmd.index("-re") + 3]
+        cmd = cmd[: cmd.index("-output_ts_offset")] + [
+            "-movflags",
+            "frag_keyframe+empty_moov+default_base_moof",
+            "-f",
+            "mp4",
+            "pipe:1",
+        ]
+        clip = subprocess.run(cmd, capture_output=True, timeout=30, check=True)
+        return Response(
+            clip.stdout, mimetype="video/mp4", headers={"Cache-Control": "no-store"}
+        )
+    except subprocess.SubprocessError:
+        abort(503)
+    finally:
+        capacity.release()
 
 
 @app.get("/coverage.json")
@@ -209,6 +298,7 @@ def guide():
                 start=xmltime(s["start"]),
                 stop=xmltime(s["end"]),
             )
+            s = playback(s)
             ET.SubElement(p, "title").text = s["title"] if s["path"] else "Off air"
             if s["path"] and s["season"]:
                 ET.SubElement(
@@ -312,7 +402,7 @@ def stream(key):
             if active
             else min(now + 30, slot["start"] if slot else now + 30)
         )
-        path = slot["path"] if active and slot["start"] != exhausted else None
+        path = playback(slot)["path"] if active and slot["start"] != exhausted else None
         if path:
             exhausted = slot["start"]
         if end - now < 0.08:

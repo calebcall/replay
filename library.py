@@ -98,3 +98,65 @@ def coverage(lineup, now, hours=48):
             )
         )
     return rows
+
+
+def schedule_alternates(lineup, library, rules):
+    """Attach playback-only alternatives. Never change the acquisition input."""
+    wanted = {
+        normalize(s["title"])
+        for key, ch in lineup.items()
+        if rules.get(key) != "off"
+        for s in ch["slots"]
+        if s["kind"] == "series" and s["status"] == "No file match"
+    }
+    episodes = defaultdict(list)
+    for (name, season, episode), paths in sorted(library.files.items()):
+        if (
+            name not in wanted
+            or not episode
+            or len(paths) != 1
+            or len(library.shows[name]) != 1
+        ):
+            continue
+        path = paths[0]
+        if (
+            not path.is_symlink()
+            and path.is_file()
+            and path.stat().st_size
+            and os.access(path, os.R_OK)
+        ):
+            episodes[name].append(
+                dict(path=str(path), season=season, episode=episode, year=0)
+            )
+    for key, ch in lineup.items():
+        mode = rules.get(key, "series")
+        if mode == "off":
+            continue
+        pool = [s for s in ch["slots"] if s["path"] and s["status"] == "Ready"]
+        previous = None
+        for s in ch["slots"]:
+            if s["path"]:
+                previous = s["path"]
+                continue
+            if s["status"] != "No file match":
+                continue
+            candidates = []
+            if s["kind"] == "series":
+                candidates = [
+                    dict(e, title=s["title"]) for e in episodes[normalize(s["title"])]
+                ]
+            if not candidates and mode == "channel":
+                candidates = [
+                    {k: t[k] for k in ("path", "title", "season", "episode", "year")}
+                    for t in pool
+                    if t["kind"] == s["kind"]
+                    and t["end"] - t["start"] == s["end"] - s["start"]
+                ]
+            if candidates:
+                choices = [e for e in candidates if e["path"] != previous] or candidates
+                s["alternate"] = choices[(s["start"] // 60 // 30) % len(choices)]
+                previous = s["alternate"]["path"]
+
+
+def playback(slot):
+    return slot if slot["path"] else slot.get("alternate", slot)

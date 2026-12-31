@@ -77,3 +77,11 @@ Rewind checks pending imports every minute during the first 24 hours. These chec
 When the same shared Sonarr or Radarr changes address, set `SONARR_PREVIOUS_URL` or `RADARR_PREVIOUS_URL` to the exact former URL during migration. Rewind updates a stored address only after verifying the provider ID, external ID, original path, managed root, tag and monitoring settings. Remove the previous URL once all affected titles have reconciled. Dedicated instances cannot use this override.
 
 Failed downloads remain in acquisition history. Rewind checks for later retries and imports without submitting another search. A completed search alone does not establish that a download succeeded. An unrelated episode in the same series can be requested independently.
+
+## Interactive guide and playback rules
+
+Open the guide at the service root. Select a programme for its original listing, substitute details, a short preview from the beginning of the file, or a one-time request for an eligible missing episode or movie. Requests require a management key and a verified provider ID. Search and availability filters show upcoming listings across the current guide. Coverage is based on scheduled slot duration, including any off-air tail after a short file.
+
+In file mode, select a channel name to set its fallback rule. By default a missing episode can use another local episode of the same series. The optional channel rule also allows reruns from that channel's matched listings of the same type and scheduled duration. Choose the off-air rule to disable substitutions. Unidentified and ambiguous listings stay off air. Playback returns to the guide at the slot boundary. The XMLTV export describes what plays. Substitutes never count as exact coverage or remove the original from request planning.
+
+Settings lets you search the current XMLTV catalog, select channels and change the refresh interval. The feed location and credentials remain deployment settings. Saving changes requires the management key. Preview and playback share the four-encoder limit.

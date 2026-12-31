@@ -1,23 +1,72 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="45">
-<title>Rewind · Channel monitor</title>
-<style>
-*{box-sizing:border-box}body{background:#101416;color:#f4f5ee;font:15px system-ui;margin:0 auto;max-width:1080px;padding:4vw}header,.row,.links{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-header{padding-bottom:24px;border-bottom:1px solid #344040}b{font-size:23px;letter-spacing:-1px}i,a,.ready{color:#88f4c2}i{font-style:normal}small,time,code{font:13px monospace;color:#adbbbf}h1{font-weight:500;letter-spacing:-1.5px;font-size:36px;margin:36px 0 12px}
-.links{margin:24px 0 40px}.links a{flex:1;background:#1b2427;border:1px solid #334044;padding:18px;border-radius:10px;text-decoration:none;overflow-wrap:anywhere}code{display:block;margin-top:8px}section{margin:24px 0 34px}h2{font-size:20px;font-weight:600}.slot{display:grid;grid-template-columns:21% 1fr auto;gap:12px;align-items:center;padding:15px 12px;border-bottom:1px solid #2d3839}.current{background:#1c302c;border-left:3px solid #88f4c2}em{color:#f4c887;font-style:normal}a{font-size:14px}p{color:#b9c6c8;line-height:1.55}summary{cursor:pointer;color:#adbbbf;padding:12px} @media(max-width:650px){.links{display:block}.links a{display:block;margin:10px 0}.slot{font-size:13px;grid-template-columns:24% 1fr auto;padding:13px 6px}time,small{font-size:11px}}
-</style>
-<header><b><i>◀◀</i> Rewind</b><small>{{'DEMO SIGNAL' if demo else ("MEDIA FILES" if files else "SILO")}} &nbsp; / &nbsp; REQUESTS {{'ON · PINNED ONLY' if auto else 'OFF'}}</small></header>
-<div class="row"><h1>Channel monitor</h1><a href="./manage">Requests &amp; storage →</a></div>
-{% if files %}<p>Read-only file matching · <a href="./coverage.json">Coverage report</a>. A match reserves the full slot, including any off-air time after playback.</p>{% endif %}
-{% if demo %}<p>Simulated lineup with one-minute slots. Signal Lab plays a moving test pattern. Relay Two alternates between video and an off-air card. No Silo connection.</p>{% endif %}
-{% if error %}<em>Refresh failed · {{error}}. Check the guide and Silo settings. Any listings below are from the last successful refresh.</em>{% elif not lineup %}<p>Preparing the lineup…</p>{% endif %}
-<div class="links">{% for label,url in [('M3U playlist','channels.m3u'),('XMLTV guide','guide.xml')] %}<a href="./{{url}}">{{label}} ↗<code>{{base}}/{{url}}</code></a>{% endfor %}</div>
-{% if updated %}<small>{{lineup|length}} CHANNELS &nbsp; / &nbsp; UPDATED <time data-ts="{{updated}}"></time></small>{% endif %}
-{% for key,ch in lineup.items() %}<section><div class="row"><h2>{{ch.name}} &nbsp;<small>{{key}}</small></h2><a href="./live/{{key}}.ts">Stream URL ↗</a></div>
-{% for s in ch.slots if s.end>now %}
-{% if loop.index==5 %}<details><summary>Full schedule</summary>{% endif %}
-<div class="slot {{'current' if s.start<=now}}"><time data-ts="{{s.start}}"></time><div>{{s.title}} {% if s.season %}<small>S{{s.season}} E{{s.episode}}</small>{% endif %}{% if s.tmdb %}<small> · TMDB {{s.tmdb}}</small>{% endif %}</div><em class="{{'ready' if s.path}}">{{s.status}}</em></div>
-{% if loop.last and loop.index>=5 %}</details>{% endif %}
-{% endfor %}</section>{% endfor %}
-<p>Open the playlist in VLC or add both URLs to Silo Live TV. Times use your browser’s time zone. Missing listings play the off-air card.</p>
-<script>document.querySelectorAll('time').forEach(t=>t.textContent=new Date(t.dataset.ts*1000).toLocaleString([], {weekday:'short',hour:'numeric',minute:'2-digit'}))</script></html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rewind · TV guide</title>
+<style>{% include 'guide.css' %}</style></head>
+<body>
+<header><nav><a class="brand" href="./"><svg width="32" height="26" viewBox="0 0 32 26" fill="currentColor"><path d="M16 2Q16 0 14 2L1 12Q0 13 1 14L14 24Q16 26 16 24ZM32 2Q32 0 30 2L17 12Q16 13 17 14L30 24Q32 26 32 24Z"/></svg>Rewind</a>
+<a class="active" href="./">TV guide</a><a href="./manage#history">Requests</a><a href="./manage#settings">Settings</a>
+<span class="spacer"></span><button id="exports" aria-label="Connect to Silo">Connect to Silo ↗</button></nav></header>
+<main>
+{% if error %}<p class="warn">Guide refresh failed ({{error}}). Showing the last available schedule.</p>{% elif not rows %}<p>Preparing the lineup… <a href="./">Reload</a></p>{% endif %}
+{% if request.args.get('saved') %}<p>Playback rule saved. <a href="./">Reload after the guide refreshes.</a></p>{% endif %}
+<div class="row"><h1>Channel lineup</h1><small id="stamp">{% if demo %}Demo · {% endif %}{% if updated %}Updated <time data-t="{{updated}}"></time>{% endif %}</small></div>
+{% set total=rows|sum(attribute='seconds') or 1 %}
+{% set exact=rows|sum(attribute='matched') %}
+{% set filled=rows|sum(attribute='filled') %}
+<div class="summary">
+<div>Channels<strong>{{rows|length}} <small>{{hours}}h guide</small></strong></div>
+<div>Library coverage<strong>{{(100*exact/total)|round|int}}% <small>exact</small></strong></div>
+<div>With substitutes<strong>{{(100*(exact+filled)/total)|round|int}}% <small>of airtime</small></strong></div>
+<a href="./manage#history">Failed requests<strong>{{jobs|selectattr('state','equalto','Failed')|list|length}} <small>View history ↗</small></strong></a>
+<a href="./manage">Managed storage<strong>{{'%.1f'|format(jobs|sum(attribute='size')/1e9)}} <small>/ {{cfg.budget}} GB</small></strong></a>
+</div>
+<section class="panel">
+<div class="toolbar row">
+<button id="now">● &nbsp;Now</button><button aria-label="Previous hour" id="back">‹</button>
+<select id="day" aria-label="Guide date"></select><button aria-label="Next hour" id="next">›</button>
+<span class="spacer"></span><input type="search" placeholder="Find a programme" id="search" aria-label="Find a programme">
+<select id="filter" aria-label="Availability"><option value="">All listings</option><option value="ready">Exact match</option><option value="sub">Substitute</option><option value="missing">Missing</option></select>
+</div>
+<div class="scroll" id="scroll"><div class="grid">
+<div class="track axis"><div class="label">CHANNELS</div><div class="lane" id="ticks"></div></div>
+{% for row in rows %}
+<div class="track channel">
+<button class="label station" data-id="{{row.key}}" data-name="{{row.name}}" data-rule="{{rules.get(row.key,'series')}}" data-live="./live/{{row.key}}.ts">
+<span>{{row.name}}</span><small>{{(100*row.matched/(row.seconds or 1))|round|int}}% exact &nbsp;⚙</small></button>
+<div class="lane">
+{% for s in row.slots %}
+{% set play=playback(s) %}{% set state='ready' if s.path else 'sub' if play.path else 'missing' %}
+{% set j=proposals.get((label(s),s.season,s.episode)) %}
+<button class="block {{state}}" data-state="{{state}}" data-start="{{s.start}}" data-end="{{s.end}}" data-title="{{s.title}}" data-info="{{s.description|default('')}}" data-subtitle="{{s.subtitle|default('')}}" data-reason="{{s.status}}"
+data-number="{% if s.season %}S{{s.season}} E{{s.episode}}{% elif s.year %}{{s.year}}{% endif %}"
+{% if play.path %}data-preview="./preview/{{row.key}}/{{s.start}}.mp4"{% endif %}
+{% if state=='sub' %}data-alt="{{play.title}} {% if play.season %}S{{play.season}} E{{play.episode}}{% else %}{{play.year}}{% endif %}"{% endif %}
+{% if admin and j and j.provider in ['sonarr','radarr'] %}data-key="{{j.key}}" data-provider="{{j.provider}}" data-id="{{j.external or ''}}"{% endif %}>
+<span>{{s.title}}</span><small>{% if s.season %}S{{s.season}} E{{s.episode}} · {% endif %}{{'Available' if state=='ready' else 'Substitute' if state=='sub' else 'Off air'}}</small>
+</button>
+{% endfor %}
+</div></div>
+{% endfor %}
+<div id="needle"></div>
+</div></div>
+<div id="matches" hidden></div>
+<footer class="row"><span>● Exact match</span><span>● Substitute</span><span>● Off air</span><span class="spacer"></span><small id="zone"></small></footer>
+</section>
+<div class="bottom">
+<section><div class="row"><h2>Recent requests</h2><a href="./manage#history">View all ↗</a></div>
+{% for j in jobs[:4] %}<div class="item"><div>{{j.title}} {% if j.season %}S{{j.season}} E{{j.episode}}{% endif %}<small>{{j.reason}}</small></div><span class="{{'warn' if j.state=='Failed'}}">{{j.state}}</span></div>
+{% else %}<p>No requests recorded.</p>{% endfor %}</section>
+<section><div class="row"><h2>Providers</h2><a href="./manage#settings">Configure ↗</a></div>
+{% for name,status in report.get('providers',{}).items() %}<div class="item"><b>{{name|capitalize}}</b><small>{{status}}</small></div>{% endfor %}
+<p>Automatic requests {{'on' if auto else 'off'}} · <a href="./coverage.json">Coverage JSON</a></p></section>
+</div>
+</main>
+<dialog id="detail"><button class="close" aria-label="Close">×</button><small id="when"></small><h2 id="title"></h2><p id="description"></p><p id="availability"></p>
+<video hidden controls playsinline></video><button id="watch">Preview · up to 15s</button>
+<form id="once" method="post" action="./manage"><input type="hidden" name="once"><label id="identifier" for="pid"></label><input name="provider_id" id="pid" required type="number" min="1"><label>Management key<input type="password" name="password" required></label><button>Request once</button></form>
+<form id="policy" method="post" action="./manage"><input type="hidden" name="alternate"><label>When the scheduled file is missing<select name="mode"><option value="off">Off-air card only</option><option value="series">Another episode of this show</option><option value="channel">Same show, then a channel rerun</option></select></label><p>Reruns use matched titles of the same type and slot length. Playback stops at the next scheduled boundary. Short files end on the off-air card.</p><label>Management key<input name="password" type="password" required></label><button>Save playback rule</button></form>
+<a id="live">Open channel stream ↗</a></dialog>
+<dialog id="links"><button class="close" aria-label="Close">×</button><h2>Connect to Silo</h2><p>Use these URLs for your Live TV playlist and guide.</p>
+{% for label,url in [('M3U playlist','channels.m3u'),('XMLTV guide','guide.xml')] %}<label>{{label}}<input readonly onclick="this.select()" value="{{base}}/{{url}}"></label>{% endfor %}</dialog>
+<script>const serverNow={{now}}, demo={{demo|tojson}}, editable={{(admin and files and not demo)|tojson}};
+{% include 'guide.js' %}</script></body></html>

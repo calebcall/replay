@@ -268,3 +268,40 @@ class Management(TestCase):
                 self.assertFalse(m.load(self.db, "report", {})["proposals"])
                 send.assert_called_once()
                 api.assert_not_called()
+
+    def test_movie_request_matches_year_and_id(self):
+        slot = dict(self.slot, kind="movie", year=2001, season=0, episode=0)
+        with (
+            patch.dict(os.environ, {"AUTO_REQUEST": "false"}),
+            patch.object(providers, "submit", return_value=91) as send,
+            patch.object(providers, "api") as lookup,
+        ):
+            m.run(self.db, {"a": {"slots": [slot]}}, self.cfg, self.now)
+            key = m.plan([slot], self.cfg)[0]["key"]
+            data = dict(once=key, provider_id=3, password="test")
+            http = app.app.test_client()
+            lookup.return_value = [dict(tmdbId=3, title="Example", year=2002)]
+            self.assertEqual(http.post("/manage", data=data).status_code, 409)
+            send.assert_not_called()
+            lookup.return_value[0]["year"] = 2001
+            self.assertEqual(http.post("/manage", data=data).status_code, 303)
+            self.assertEqual(send.call_args.args[0]["provider"], "radarr")
+
+    def test_channel_policy_and_guide(self):
+        http = app.app.test_client()
+        data = dict(alternate="a", mode="channel")
+        self.assertEqual(http.post("/manage", data=data).status_code, 403)
+        self.assertEqual(
+            http.post("/manage", data=dict(data, password="test")).status_code, 303
+        )
+        self.assertEqual(m.load(self.db, "alternates", {}), {"a": "channel"})
+        self.slot["alternate"] = dict(
+            title="Replacement", path="/private/test.mkv", season=2, episode=4
+        )
+        self.result["a"]["name"] = "Example network"
+        with patch.object(app, "snapshot", self.result):
+            page = http.get("/").data
+            self.assertIn(b"Replacement S2 E4", page)
+            self.assertNotIn(b"/private/test.mkv", page)
+            self.assertIn(b"<title>Replacement</title>", http.get("/guide.xml").data)
+            self.assertEqual(http.get("/preview/a/1.mp4").status_code, 404)
