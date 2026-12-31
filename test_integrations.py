@@ -90,3 +90,56 @@ class ProviderTests(TestCase):
                 self.post(provider="xmltv", action="save", interval=60).status_code, 400
             )
         self.assertFalse(connections.current)
+
+    def test_options_follow_saved_server_and_survive_outage(self):
+        with closing(manager.connect()) as db:
+            manager.save(db, "config", {"series_quality": 4})
+        self.assertIn(b"data-discover", self.client.get("/providers").data)
+        self.get.assert_not_called()
+        result = dict(
+            message="Connected",
+            roots=["/TV", "/Anime"],
+            profiles=[dict(id=4, name="HD & UHD"), dict(id=9, name="Ultra")],
+        )
+        with patch.object(integrations, "discover", return_value=result):
+            self.assertEqual(self.post().status_code, 200)
+        self.get.side_effect = integrations.requests.Timeout()
+        self.assertEqual(self.post().status_code, 400)
+        html = self.client.get("/providers").data
+        self.assertIn(b'value="4">HD &amp; UHD</option>', html)
+        self.assertIn(b'value="9">Ultra</option>', html)
+        self.assertIn(b'value="/Anime"', html)
+        self.assertNotIn(b"old-private-key", html)
+        with patch.dict(os.environ, SONARR_URL="http://other"):
+            self.assertNotIn(b"HD &amp; UHD", self.client.get("/providers").data)
+        with patch.object(
+            integrations,
+            "discover",
+            return_value=dict(result, profiles=[dict(id=4, name="Renamed")]),
+        ):
+            self.post(url="http://other", key="unsaved")
+            self.assertNotIn(b"Renamed", self.client.get("/providers").data)
+            self.post()
+            self.assertIn(
+                b'value="4">Renamed</option>', self.client.get("/providers").data
+            )
+        self.assertFalse(connections.current)
+
+    def test_radarr_save_and_reset_options(self):
+        with patch.dict(os.environ, RADARR_URL="http://films", RADARR_KEY="films-key"):
+            result = dict(
+                message="Connected",
+                roots=["/Movies"],
+                profiles=[dict(id=4, name="Cinema")],
+            )
+            with patch.object(integrations, "discover", return_value=result):
+                response = self.post(
+                    provider="radarr", url="http://films", root="/Movies", action="save"
+                )
+            self.assertEqual(response.status_code, 200)
+            html = self.client.get("/providers").data
+            self.assertEqual(html.count(b'value="4">Cinema</option>'), 1)
+            self.assertEqual(
+                self.post(provider="radarr", action="reset").status_code, 200
+            )
+            self.assertNotIn(b"Cinema</option>", self.client.get("/providers").data)

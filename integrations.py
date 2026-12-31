@@ -141,7 +141,30 @@ def discover(name, values):
     return dict(message="Connected")
 
 
-def save(name, changes, quality=None, interval=None):
+def provider_options(name, values, result):
+    return {
+        "url": values[name.upper() + "_URL"],
+        "roots": result["roots"],
+        "profiles": {str(p["id"]): p["name"] for p in result["profiles"]},
+    }
+
+
+def remember_options(name, values, result):
+    # Discovery can finish after another administrator has saved a different server.
+    with lock, closing(manager.connect()) as db:
+        for field in keys(name)[:2]:
+            current = connections.current.get(field, os.getenv(field, ""))
+            if values[field] != (
+                current.rstrip("/") if field.endswith("_URL") else current
+            ):
+                return
+        key = "options:" + name
+        options = provider_options(name, values, result)
+        if manager.load(db, key, {}) != options:
+            manager.save(db, key, options)
+
+
+def save(name, changes, quality=None, interval=None, options=None):
     with lock, closing(manager.connect()) as db:
         db.execute("BEGIN IMMEDIATE")
         settings = connections.current.copy()
@@ -177,6 +200,7 @@ def save(name, changes, quality=None, interval=None):
             cfg = manager.settings(db)
             cfg[QUALITY[name]] = quality
             write("config", cfg)
+            write("options:" + name, options or {})
         if interval is not None:
             write("refresh_seconds", interval)
         write("connections", cipher().encrypt(json.dumps(settings).encode()).decode())
@@ -194,7 +218,7 @@ def register(app, wake):
             if name not in NAMES or action not in ("test", "save", "reset"):
                 abort(400)
             try:
-                quality = interval = None
+                quality = interval = options = None
                 if action == "reset":
                     changes = {}
                     if name in QUALITY:
@@ -205,8 +229,11 @@ def register(app, wake):
                     changes = proposal(name, request.form)
                     result = discover(name, changes)
                     if action == "test":
+                        if name in QUALITY:
+                            remember_options(name, changes, result)
                         return jsonify(result)
                     if name in QUALITY:
+                        options = provider_options(name, changes, result)
                         quality = int(request.form["quality"])
                         root = changes[name.upper() + "_ROOT"]
                         if (
@@ -221,7 +248,7 @@ def register(app, wake):
                         interval = int(request.form["interval"])
                         if not 60 <= interval <= 86400:
                             raise ValueError
-                save(name, changes, quality, interval)
+                save(name, changes, quality, interval, options)
             except (
                 ParseError,
                 DefusedXmlException,
@@ -240,6 +267,7 @@ def register(app, wake):
             return jsonify(message="Saved. Refreshing the guide.")
         with closing(manager.connect()) as db:
             cfg = manager.settings(db)
+            cached = {name: manager.load(db, "options:" + name, {}) for name in QUALITY}
             interval = manager.load(
                 db, "refresh_seconds", os.getenv("REFRESH_SECONDS", "1800")
             )
@@ -247,6 +275,13 @@ def register(app, wake):
         for name, title in NAMES.items():
             fields = keys(name)
             url = connections.get(fields[0], "")
+            options = cached.get(name, {})
+            if (
+                name not in QUALITY
+                or options.get("url") != url.rstrip("/")
+                or not connections.get(fields[1])
+            ):
+                options = {}
             rows.append(
                 dict(
                     id=name,
@@ -258,6 +293,8 @@ def register(app, wake):
                     overridden=fields[0] in connections.current,
                     root=connections.get(name.upper() + "_ROOT", ""),
                     quality=cfg.get(QUALITY.get(name)),
+                    profiles=options.get("profiles", {}),
+                    roots=options.get("roots", []),
                     dedicated=os.getenv(name.upper() + "_DEDICATED") == "true",
                 )
             )

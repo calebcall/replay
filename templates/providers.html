@@ -16,10 +16,10 @@ button:disabled{cursor:wait;opacity:.6}
 <div><h2>{{row.title}}</h2>
 <p>{{'Saved in Replay' if row.overridden else 'From deployment' if row.configured else 'Not configured'}}</p>
 {% if row.id=='seerr' %}<p>Use the API key from Seerr’s General settings. Test checks account and request access. Select Seerr in <a href="./settings#providers">Request providers</a> for movies or entire TV seasons.</p>{% endif %}
-{% if row.quality %}<p>Test the connection to load root folders and quality profiles. Use the root that maps to Replay’s {{'TVShows' if row.id=='sonarr' else 'Movies'}} mount.</p>{% endif %}
+{% if row.quality %}<p>{{'Root folders and quality profiles refresh automatically.' if row.configured else 'Test the connection to load root folders and quality profiles.'}} Use the root that maps to Replay’s {{'TVShows' if row.id=='sonarr' else 'Movies'}} mount.</p>{% endif %}
 </div>
 {% if row.dedicated %}<p>Dedicated instances are managed in the deployment.</p>{% else %}
-<form method="post" autocomplete="off">
+<form method="post" autocomplete="off"{% if row.quality and row.configured %} data-discover{% endif %}>
 <input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="provider" value="{{row.id}}">
 {% if row.id=='xmltv' %}
 <label>Guide URL<input type="password" name="url" autocomplete="new-password" placeholder="{{'Leave blank to keep the current URL' if row.configured else 'https://'}}"></label>
@@ -29,44 +29,19 @@ button:disabled{cursor:wait;opacity:.6}
 <label>API key<input type="password" name="key" autocomplete="new-password" placeholder="{{'Leave blank to keep the current key' if row.configured else 'Enter an API key'}}"></label>
 {% if row.id=='silo' %}<label>Profile ID · required for account keys<input name="profile" value="{{profile}}"></label>{% endif %}
 {% if row.quality %}
-<div class="fields"><label>Root folder<select name="root"><option value="{{row.root}}">{{row.root or 'Test connection first'}}</option></select></label>
-<label>Quality profile<select name="quality"><option value="{{row.quality}}">Profile {{row.quality}}</option></select></label></div>
+<div class="fields"><label>Root folder<select name="root">
+<option value="{{row.root}}">{{row.root or 'Select…'}}</option>
+{% for root in row.roots if root != row.root %}<option value="{{root}}">{{root}}</option>{% endfor %}
+</select></label>
+<label>Quality profile<select name="quality">
+<option value="{{row.quality}}">{{row.profiles.get(row.quality|string, 'Loading…' if row.configured else 'Test connection first')}}</option>
+{% for id, name in row.profiles.items() if id != row.quality|string %}<option value="{{id}}">{{name}}</option>{% endfor %}
+</select></label></div>
 {% endif %}{% endif %}
 <div class="actions"><button value="test">Test connection</button><button value="save">Save</button>
 {% if row.overridden %}<button value="reset" formnovalidate>Use deployment settings</button>{% endif %}</div>
 <output role="status"></output></form>{% endif %}</section>
 {% endfor %}</main>
 <script>
-for(const form of document.querySelectorAll(".setting form")){
- form.onsubmit=async event=>{
-  event.preventDefault();
-  const action=event.submitter?.value||"test";
-  if(action==="reset"&&!confirm("Remove the saved override and restore deployment settings?"))return;
-  const data=new FormData(form),status=form.querySelector("output");
-  data.set("action",action);
-  status.dataset.state="busy";
-  status.textContent=action==="test"?"Testing connection…":"Saving…";
-  const buttons=form.querySelectorAll("button");
-  buttons.forEach(b=>b.disabled=true);
-  try{
-   const response=await fetch("./providers",{method:"POST",body:data});
-   if(response.status===403){location.reload();return}
-   const result=await response.json();
-   status.dataset.state=response.ok?"success":"error";
-   status.textContent=result.message;
-   if(!response.ok)return;
-   if(action!=="test"){location.replace("./providers?saved="+data.get("provider")+"#"+data.get("provider"));return}
-   if(result.roots){
-    for(const [key,opts] of [["root",result.roots.map(r=>[r,r])],["quality",result.profiles.map(p=>[p.name,String(p.id)])]]){
-     const select=form.elements[key],old=select.value;
-     select.replaceChildren(new Option("Select…",""),...opts.map(([label,value])=>new Option(label,value)));
-     select.value=opts.some(o=>o[1]===old)?old:"";
-    }
-   }
-  }catch{status.textContent="Could not reach Replay. Reload and try again.";status.dataset.state="error"}
-  finally{buttons.forEach(b=>b.disabled=false)}
- };
- const output=form.querySelector("output");
- if(new URLSearchParams(location.search).get("saved")===form.elements.provider.value){output.textContent="Saved. Refreshing the guide.";output.dataset.state="success"}
-}
+{% include "providers.js" %}
 </script></body></html>
