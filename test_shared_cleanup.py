@@ -356,6 +356,7 @@ class SharedCleanup(TestCase):
         self.scan(33600)
         self.assertEqual(self.deletes, [("sonarr", "/episodefile/5")])
         self.assertEqual(self.job()["state"], "Removed")
+        self.assertTrue(self.db.execute(manager.HISTORY).fetchone()["removed_at"])
 
     def remove_channel(self, fast=True):
         self.cfg.update(channels=["a", "b"], grace=48)

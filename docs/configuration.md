@@ -70,10 +70,14 @@ Open Requests at `/requests` or Settings at `/settings`. The initial deployment 
 
 Go to **Settings → Channels**. Both modes keep every guide channel in the M3U and XMLTV feeds and allow one-time requests.
 
-- **Channels checked below** requires no Silo key. Check the stations that can trigger downloads. New stations start unchecked. Existing installations keep their previously selected lineup eligible on upgrade.
+- Manual selection requires no Silo key. Check the stations that can trigger downloads. New stations start unchecked. Existing installations keep their previously selected lineup eligible on upgrade.
 - **Silo** follows one playlist. Save a Silo connection under Settings → Connections with access to read the TV admin source and channel lists. A refresh-only key cannot read those lists. Select the playlist that imports Replay’s M3U and save. In Silo, set new channels to start disabled if you want to preview them first.
 
 On each Replay guide refresh, only present, enabled channels in the enabled playlist qualify. Replay matches exact guide IDs, even if you rename a channel. If Silo is unavailable or the list is incomplete, automatic requests pause. Refresh Silo’s playlist after adding channels, then refresh Replay to pick up changes immediately. Disabling a channel stops new automatic requests on the next refresh and leaves existing downloads and retention rules alone.
+
+### Request activity
+
+Open **Requests** to search acquisitions, deletions or missing media separately. Each page shows up to 10 items. Search covers the whole tab. Cleanup selections apply to the current page only. Deletions show the reason and, for new deletions, when Replay removed the file.
 
 ### Provider setup
 
@@ -103,7 +107,7 @@ Removing a channel in **Settings** queues a guide refresh. By default, unused do
 
 Select **Clean up unused media** before saving to skip that grace period for downloads linked to the removed channels. Replay still requires two complete scans at least an hour apart and respects dry run, ownership checks, pins and other channels’ schedules. Pending downloads continue and are checked after import. Older files that Replay cannot link to a channel follow normal retention.
 
-Dry run shows **Would remove** with the file path in Requests → Acquisition history. Pin a file with **Keep forever**. The dedicated-only setting never authorizes shared deletion. To include shared Sonarr and Radarr instances, select **On · include verified shared library files**. Check the provider recycle bin before enabling deletion. Replay removes individual episode or movie files through the provider and leaves the title in place.
+Dry run shows **Would remove** with the file path in Requests → Acquisitions. Pin a file with **Keep forever**. The dedicated-only setting never authorizes shared deletion. To include shared Sonarr and Radarr instances, select **On · include verified shared library files**. Check the provider recycle bin before enabling deletion. Replay removes individual episode or movie files through the provider and leaves the title in place.
 
 An airing or scheduled substitute extends retention. Replay checks the grace period, complete channel coverage and two eligible scans at least an hour apart. Changing settings or pinning resets confirmation. File identity, path, size, provider ownership and monitoring must still match. Multi-episode files are protected.
 
@@ -111,7 +115,7 @@ Shared files additionally require the recorded provider identity, original path 
 
 #### Clean up selected files
 
-Open **Requests → Acquisition history** to see why a file is protected, when its grace period ends, or when its next confirmation check can run. The time shown is the earliest eligible check. Actual deletion depends on the refresh interval and a successful scan.
+Open **Requests → Acquisitions** to see why a file is protected, when its grace period ends, or when its next confirmation check can run. The time shown is the earliest eligible check. Actual deletion depends on the refresh interval and a successful scan.
 
 With deletion enabled and a complete guide, select unused managed files still in their grace period and choose **Clean up selected files**. Confirm the selection to skip the remaining grace period. Replay queues a refresh and still requires ownership verification and two eligible scans at least an hour apart. Use **Keep forever** to cancel cleanup for a file. A new scheduled use also cancels early cleanup.
 

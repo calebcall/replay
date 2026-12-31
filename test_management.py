@@ -125,6 +125,59 @@ class Management(TestCase):
         self.assertEqual(http.post("/manage", data=form).status_code, 303)
         self.assertEqual(m.settings(self.db)["request_channels"], [])
 
+    def test_activity_views_and_pagination(self):
+        http = signed_in()
+        self.db.executemany(
+            "INSERT INTO jobs(title,provider,state,reason,size,last_end) VALUES(?,?,?,?,?,?)",
+            [
+                (
+                    f"Series {i:02}",
+                    "sonarr",
+                    "Managed",
+                    "Scheduled",
+                    1000000000,
+                    self.now,
+                )
+                for i in range(13)
+            ]
+            + [("Old movie", "radarr", "Removed", "Expired", 0, self.now)],
+        )
+        self.db.commit()
+        m.save(
+            self.db,
+            "report",
+            {
+                "proposals": [
+                    dict(
+                        title=f"Missing {i:02}",
+                        provider="off",
+                        season=0,
+                        year=2000,
+                        start=self.now,
+                    )
+                    for i in range(22)
+                ]
+            },
+        )
+        first = http.get("/requests").data
+        self.assertIn(b"Series 12", first)
+        self.assertNotIn(b"Series 00", first)
+        self.assertNotIn(b"Old movie", first)
+        self.assertIn(b"13.00 GB", first)
+        second = http.get("/requests?view=acquisitions&page=2").data
+        self.assertIn(b"Series 00", second)
+        self.assertNotIn(b"Series 12", second)
+        self.assertIn(b"Series 01", http.get("/requests?q=series+01").data)
+        deleted = http.get("/requests?view=deletions&q=expired").data
+        self.assertIn(b"Old movie", deleted)
+        self.assertNotIn(b"Series 12", deleted)
+        self.assertIn(b"Deletion time unavailable", deleted)
+        self.assertNotIn(b'name="pin"', deleted)
+        missing = http.get("/requests?view=missing&page=999").data
+        self.assertIn(b"Missing 21", missing)
+        self.assertNotIn(b"Missing 01", missing)
+        self.assertNotIn(b"Series 12", missing)
+
     def test_grouping(self):
         slots = [self.slot, dict(self.slot, episode=7), self.slot]
         self.assertEqual(len(m.plan(slots, self.cfg)), 2)

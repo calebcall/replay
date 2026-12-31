@@ -1325,3 +1325,27 @@ button[aria-busy="true"]::after {
 }
 
 .preferences #filler button {justify-self:start}
+
+.activity-tabs small {margin-left:4px;font-size:12px}
+.admin section.activity {background:none;border:0;padding:0;overflow:visible}
+.activity-tools, .activity-pages, .activity-tools form, .activity-pages > div {
+  display:flex;gap:10px;align-items:center;flex-wrap:wrap
+}
+.activity-tools,.activity-pages {justify-content:space-between;padding:18px 0}
+.activity-tools form[role=search] {flex:1;min-width:min(100%,280px)}
+.activity-tools input {flex:1;max-width:360px;min-width:130px}
+.activity-pages {border-top:1px solid var(--line)}
+.activity-pages span {font-size:13px}
+.activity #missing {margin-top:16px}
+.activity .line > div {overflow-wrap:anywhere}
+.activity input[name=cleanup_job] {flex:none}
+@media(max-width:560px){
+ .activity-tabs a {font-size:12px}
+ .activity-tabs small {display:block;margin:0}
+ .activity-pages > div {justify-content:space-between;width:100%}
+ .activity-tools form[role=search] {width:100%}
+}
+.lineup-tools:has(#playlist-choice[hidden]) {grid-template-columns:minmax(0,1fr)}
+.activity-pages form {display:flex;gap:8px;align-items:center}
+.activity-pages label input {display:inline-block;width:68px;margin:0;padding:7px}
+.activity-pages button,.activity-pages a.action {padding:7px 10px}

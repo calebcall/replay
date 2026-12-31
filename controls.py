@@ -2,6 +2,7 @@ import json
 import threading
 import time
 from contextlib import closing
+from urllib.parse import urlencode
 from zoneinfo import available_timezones
 
 import requests
@@ -10,6 +11,7 @@ from flask import abort, flash, redirect, render_template, request
 import access
 import connections
 import filler
+import history
 import integrations
 import manager
 import providers
@@ -178,10 +180,18 @@ def register(app):
                     wake.set()
                     flash("Playback rule saved. Guide refresh queued.")
                     return redirect("./", 303)
+                back = "./requests#history"
+                if request.args.get("view") in history.VIEWS:
+                    back = "./requests?" + urlencode(
+                        {
+                            key: request.args.get(key, "")
+                            for key in ("view", "q", "page")
+                        }
+                    )
                 if "refresh" in request.form:
                     wake.set()
                     flash("Guide and import refresh queued.")
-                    return redirect("./requests#history", 303)
+                    return redirect(back, 303)
                 if "cleanup_selected" in request.form:
                     try:
                         selected = set(request.form.getlist("cleanup_job"))
@@ -192,7 +202,7 @@ def register(app):
                     flash(
                         f"Queued {len(selected)} files for verification. Cleanup requires two eligible scans at least an hour apart."
                     )
-                    return redirect("./requests#history", 303)
+                    return redirect(back, 303)
                 if "pin" in request.form:
                     db.execute(
                         "UPDATE jobs SET pinned=1-pinned,candidate=0 WHERE id=? AND state IN ('Managed','Pending')",
@@ -302,20 +312,22 @@ def register(app):
                         flash("Settings saved. Guide refresh queued.")
                 wake.set()
                 return redirect(
-                    "./requests#history"
+                    back
                     if "pin" in request.form
                     else "./settings#playback"
                     if request.form.get("section") == "playback"
                     else "./settings",
                     303,
                 )
-            jobs = [
-                dict(row) for row in db.execute(manager.HISTORY + " ORDER BY j.id DESC")
-            ]
             report = manager.load(db, "report", {})
+            activity = (
+                history.page(db, report, request.args)
+                if request.path != "/settings"
+                else {}
+            )
             now = int(time.time())
             ready = manager.cleanup_ready(cfg, report)
-            for j in jobs:
+            for j in activity.get("jobs", []):
                 j["enabled"] = manager.cleanup_enabled(j["provider"])
                 j["selectable"] = ready and manager.can_expedite(j, now)
             missing = sorted(
@@ -327,7 +339,7 @@ def register(app):
                     "SELECT provider,label,choice,results != '[]' AS found FROM title_matches"
                 )
             }
-            for j in report.get("proposals", []):
+            for j in activity.get("visible", []):
                 if j["provider"] not in title_lookup.ARR:
                     continue
                 j["external"] = cfg["mapping"].get(j["label"], {}).get(j["identifier"])
@@ -350,7 +362,7 @@ def register(app):
                 missing_channels=missing,
                 cleanup_ready=ready,
                 now=now,
-                jobs=jobs,
+                **activity,
                 admin=True,
                 account_exists=bool(access.account())
                 if request.path == "/settings"
@@ -360,7 +372,6 @@ def register(app):
                     connections.get(p + "_DEDICATED") == "true"
                     for p in ("SONARR", "RADARR")
                 ),
-                used=sum(j["size"] for j in jobs),
                 auto=connections.get("AUTO_REQUEST") == "true",
                 shared=any(providers.is_shared(p) for p in ("sonarr", "radarr")),
                 cleanup=connections.get("AUTO_CLEANUP", "false"),

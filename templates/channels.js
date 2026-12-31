@@ -41,6 +41,7 @@ function filterLineup() {
 function renderLineup() {
   const follow = !!sourceSelect.value;
   const current = sourceSelect.value === savedSource && savedSource === lastSource;
+  byId('channel-instructions').hidden = follow;
   byId('silo-summary').hidden = !follow;
   byId('silo-summary').textContent = current ? 'Based on the last guide refresh.' : 'Save to check the playlist on the next guide refresh.';
   manual.replaceChildren();
@@ -176,7 +177,9 @@ loadCatalog();
    option.disabled=!item.enabled && item.id!==savedSource;
    if(item.id!==savedSource)sourceSelect.add(option);
   }
+  byId('playlist-choice').hidden = !savedSource && !items.some(item=>item.enabled);
+  playlistStatus.hidden = byId('playlist-choice').hidden;
   playlistStatus.textContent=items.length?'Choose a Silo playlist to follow its enabled channels at each guide refresh. Keep new channels disabled in Silo to preview them first.':'No Silo playlists found.';
- }catch{playlistStatus.textContent='Unable to read Silo playlists. Check that the Silo key has TV administrator access.'}
+ }catch{playlistStatus.hidden=false;playlistStatus.textContent='Unable to read Silo playlists. Check that the Silo key has TV administrator access.'}
 })();
 {% endif %}

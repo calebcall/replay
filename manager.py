@@ -63,6 +63,7 @@ def connect():
         target INTEGER,started REAL,ended REAL);
     CREATE TABLE IF NOT EXISTS job_channels(job INTEGER,channel TEXT,last_end INTEGER,
         PRIMARY KEY(job,channel));
+    CREATE TABLE IF NOT EXISTS deletion_times(job INTEGER PRIMARY KEY, removed_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS manual_cleanup(job INTEGER PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS channel_removals(job INTEGER PRIMARY KEY,removed_at INTEGER,skip_grace INTEGER);
     CREATE UNIQUE INDEX IF NOT EXISTS active_key ON jobs(key) WHERE state!='Removed';
@@ -242,10 +243,10 @@ def can_expedite(job, now):
     )
 
 
-HISTORY = """SELECT j.*, m.job IS NOT NULL AS manual,
+HISTORY = """SELECT j.*, d.removed_at, m.job IS NOT NULL AS manual,
     (m.job IS NOT NULL OR coalesce(r.skip_grace,0)) AS expedited
     FROM jobs j LEFT JOIN channel_removals r ON j.id=r.job
-    LEFT JOIN manual_cleanup m ON j.id=m.job"""
+    LEFT JOIN manual_cleanup m ON j.id=m.job LEFT JOIN deletion_times d ON j.id=d.job"""
 
 
 def queue_cleanup(db, ids, now):
@@ -551,6 +552,10 @@ def reconcile(
                 continue
             update_job(db, jid, state="Review", reason="Verify removal")
             providers.remove_verified_file(job, db, f)
+            db.execute(
+                "INSERT OR REPLACE INTO deletion_times VALUES(?,?)",
+                (jid, int(time.time())),
+            )
             db.execute("DELETE FROM channel_removals WHERE job=?", (jid,))
             db.execute("DELETE FROM job_channels WHERE job=?", (jid,))
             db.execute("DELETE FROM manual_cleanup WHERE job=?", (jid,))

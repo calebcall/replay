@@ -14,18 +14,31 @@
 <div class="stats">
 <div class="stat"><small>Missing groups</small><strong>{{report.proposals|default([])|length}}</strong>{{cfg.hours}} hour lookahead</div>
 <div class="stat"><small>Managed storage</small><strong>{{'%.2f'|format(used/1e9)}} GB</strong>{{cfg.budget}} GB soft limit</div>
-<div class="stat"><small>Cleanup candidates</small><strong>{{jobs|selectattr('reason','equalto','Would remove')|list|length}}</strong>{{cfg.grace}} hour grace period</div>
+<div class="stat"><small>Cleanup candidates</small><strong>{{candidates}}</strong>{{cfg.grace}} hour grace period</div>
 <div class="stat"><small>Last guide check</small><strong>{{'Complete' if cleanup_ready else 'On hold'}}</strong><time data-t="{{report.failed_at or report.updated}}"></time></div>
 </div>
 {% if not cleanup_ready %}<p role="status"><strong>Cleanup paused.</strong> {{report.problem or 'Every selected channel needs continuous guide coverage for the full lookahead.'}}</p>{% endif %}
 {% if missing_channels %}<p role="alert">{{missing_channels|length}} selected channel IDs are missing from this guide. <a href="./settings#channels-section">Review channels</a></p>{% endif %}
-<section id="history"><h2>Acquisition history</h2>
-{% if admin and jobs %}<form class="row" method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}"><button name="refresh">Refresh guide and imports</button></form>{% endif %}
+<div class="settings-tabs activity-tabs" role="navigation" aria-label="Request activity">
+{% for key,name in [('acquisitions','Acquisitions'),('deletions','Deletions'),('missing','Missing media')] %}
+<a href="./requests?view={{key}}" {{'aria-current=page' if view==key}}>{{name}} <small>{{counts[key]}}</small></a>
+{% endfor %}
+</div>
+<section id="history" class="activity">
+<div class="activity-tools">
+<form method="get" action="./requests" role="search">
+<input type="hidden" name="view" value="{{view}}">
+<input type="search" name="q" value="{{query}}" placeholder="{{'Title or provider' if view=='missing' else 'Title, provider, status or reason'}}" aria-label="Search {{view}}">
+<button>Search</button>{% if query %}<a href="./requests?view={{view}}">Clear</a>{% endif %}
+</form>
+<form method="post" action="./manage{{link(number)}}"><input type="hidden" name="csrf" value="{{session.csrf}}"><button name="refresh">Refresh guide and imports</button></form>
+</div>
+{% if view=='acquisitions' %}
 {% if jobs|selectattr('selectable')|list %}
-<form id="cleanup-files" method="post" action="./manage">
+<form id="cleanup-files" method="post" action="./manage{{link(number)}}">
 <input type="hidden" name="csrf" value="{{session.csrf}}">
 <input type="hidden" name="cleanup_selected" value="1">
-<p>Select unused files to skip their grace period. Replay verifies ownership and requires two eligible scans at least an hour apart before deletion.</p>
+<p>Select unused files on this page to skip their grace period. Replay verifies ownership and requires two eligible scans at least an hour apart before deletion.</p>
 <button disabled>Clean up selected files</button>
 </form>
 {% endif %}
@@ -47,8 +60,8 @@
 </small>
 {% if j.reason=='Would remove' or j.selectable %}<p style="overflow-wrap:anywhere">{{j.path}} · {{'%.2f'|format(j.size/1e9)}} GB</p>{% endif %}
 {% endif %}</div>
-{% if admin and j.state in ['Managed','Pending'] %}<form method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}"><button name="pin" value="{{j.id}}">{{'Release pin' if j.pinned else 'Keep forever'}}</button></form>{% endif %}</div>
-{% else %}<p>No acquisitions recorded. Existing library files are protected.</p>{% endfor %}</section>
+{% if admin and j.state in ['Managed','Pending'] %}<form method="post" action="./manage{{link(number)}}"><input type="hidden" name="csrf" value="{{session.csrf}}"><button name="pin" value="{{j.id}}">{{'Release pin' if j.pinned else 'Keep forever'}}</button></form>{% endif %}</div>
+{% endfor %}
 <script>
 const cleanupForm=document.getElementById('cleanup-files');
 if(cleanupForm){
@@ -65,10 +78,16 @@ if(cleanupForm){
  updateCount();
 }
 </script>
-<section><div class="row"><h2>Missing media</h2><input type="search" id="lookup" placeholder="Filter by title" aria-label="Filter missing media"></div>
+{% elif view=='deletions' %}
+{% for j in jobs %}
+<div class="line"><div>{{j.title}} {{'S'~j.season if j.season}} {{'E'~j.episode if j.episode}} · {{j.provider|capitalize}}<br>
+<small>{{j.reason or 'Removed'}}</small></div>
+<small>{% if j.removed_at %}Deleted <time data-t="{{j.removed_at}}"></time>{% else %}Deletion time unavailable{% endif %}</small></div>
+{% endfor %}
+{% else %}
 <p>Repeated airings are grouped. Check each title before submitting a request.</p>
 <div id="missing">
-{% for j in report.proposals %}<div class="line"><div>{{j.title}} {% if j.season %}<b>S{{j.season}}{{' E'~j.episode if j.episode}}</b>{% else %}{{j.year}}{% endif %}<br><small>Next slot · <time data-t="{{j.start}}"></time></small></div>{% set arr=j.provider in ['sonarr','radarr'] %}
+{% for j in visible %}<div class="line"><div>{{j.title}} {% if j.season %}<b>S{{j.season}}{{' E'~j.episode if j.episode}}</b>{% else %}{{j.year}}{% endif %}<br><small>Next slot · <time data-t="{{j.start}}"></time></small></div>{% set arr=j.provider in ['sonarr','radarr'] %}
 <em>{{'Provider off' if j.provider=='off' else j.provider|capitalize~' · '~('Mapped' if j.external else 'Matched' if j.matched else 'Choose match' if j.found else 'No match' if j.found is defined else 'Search by title' if arr else 'Needs TMDB ID')}}</em>
 {% if admin and ((j.provider=="sonarr" and j.episode) or (j.provider=="seerr" and (j.season or j.year)) or (j.provider=="radarr" and j.year)) %}
 <details {% if arr %}data-match="{{j.key}}" data-title="{{j.title}}" data-provider="{{j.provider}}"{% endif %}><summary>{{'Match title' if arr and not j.external and not j.matched else 'Request once'}}</summary>
@@ -80,17 +99,23 @@ if(cleanupForm){
 {% else %}<p>Seerr will receive a request for {{j.title}} {% if j.season %}· entire season {{j.season}}{% else %}({{j.year}}){% endif %}. Automatic requests stay unchanged.</p>
 <label>TMDB {{'series' if j.season else 'movie'}} ID<input type="number" min="1" required name="provider_id" value="{{j.external or ''}}"></label>{% endif %}
 <button class="send-request" {% if arr %}disabled{% endif %} name="once" value="{{j.key}}">{{'Request entire season' if j.provider=='seerr' and j.season else 'Request episode' if j.episode else 'Request movie'}}</button></form></details>{% endif %}
-</div>{% else %}<p>No missing groups from the latest scan.</p>{% endfor %}
-<p hidden id="empty">No matching titles.</p></div></section>
+</div>{% endfor %}</div>
+<script>{% include 'title-match.js' %}</script>
+{% endif %}
+{% if not total %}<p class="activity-empty">{{'No results for “'~query~'”.' if query else 'No acquisitions recorded.' if view=='acquisitions' else 'No deletions recorded.' if view=='deletions' else 'No missing groups from the latest scan.'}}</p>{% endif %}
+{% if total %}<div class="activity-pages">
+<small>{{first}}–{{last}} of {{total}}</small>
+<div>{% if number>1 %}<a class="action" href="./requests{{link(number-1)}}" rel="prev">Previous</a>{% endif %}
+{% if pages>1 %}<form action="./requests" method="get">
+<input type="hidden" name="view" value="{{view}}"><input type="hidden" name="q" value="{{query}}">
+<label>Page <input type="number" min="1" max="{{pages}}" required name="page" value="{{number}}"> of {{pages}}</label>
+<button>Go</button></form>{% endif %}
+{% if number<pages %}<a class="action" href="./requests{{link(number+1)}}" rel="next">Next</a>{% endif %}</div>
+</div>{% endif %}
+</section>
 <script>
 if(location.pathname.endsWith('/manage') && ['#settings','#filler'].includes(location.hash)) location.replace('./settings'+location.hash);
-{% include 'title-match.js' %}
-const lookup=document.getElementById('lookup');
-lookup.oninput=()=>{
- const rows=[...document.querySelectorAll('#missing .line')];
- for(const row of rows) row.hidden=!row.firstElementChild.textContent.toLowerCase().includes(lookup.value.trim().toLowerCase());
- document.getElementById('empty').hidden=!rows.length||rows.some(row=>!row.hidden);
-};
+if(location.hash==='#missing' && !location.search)location.replace('./requests?view=missing');
 </script>
 {% else %}
 <div data-panel="channels"><form method="post" action="./manage">
@@ -103,13 +128,15 @@ lookup.oninput=()=>{
 <input type="hidden" name="original_channels" value="{{cfg.channels|join(', ')}}">
 <div class="fields lineup-tools">
 <label>Filter lineup<input id="filter-lineup" type="search" placeholder="Search selected channels"></label>
-<label>Automatic requests<select name="silo_source" id="silo-source">
+<label id="playlist-choice" {{'hidden' if not cfg.get('silo_source')}}>Choose channels for requests<select name="silo_source" id="silo-source">
 <option value="">Channels checked below</option>
 {% if cfg.get('silo_source') %}<option selected value="{{cfg.silo_source}}">Silo · Saved playlist</option>{% endif %}
 </select></label>
 </div>
 <div class="field-help" id="request-channels">
-<small id="playlist-status" role="status">{% if configured('silo') %}Loading Silo playlists…{% else %}Check a channel to allow <a href="./settings#requests">automatic requests</a>, or <a href="./providers#silo">connect Silo</a> to follow a playlist.{% endif %}</small>
+<small id="channel-instructions">Check channels to allow requests. Unchecked channels stay in preview.</small>
+<small><a href="./settings#requests">Automatic requests</a> are {{'on' if auto else 'off'}}.</small>
+<small id="playlist-status" role="status" hidden></small>
 <small id="silo-summary" hidden></small>
 </div>
 <div id="manual-channels"></div>
@@ -159,9 +186,9 @@ lookup.oninput=()=>{
 {% if dedicated or cleanup=='true' %}<option value="true" {{'selected' if cleanup=='true'}}>Dedicated instances only</option>{% endif %}
 {% if shared or cleanup=='verified' %}<option value="verified" {{'selected' if cleanup=='verified'}}>On · include verified shared library files</option>{% endif %}
 </select></label>
-<small>Review “Would remove” in <a href="./requests#history">Acquisition history</a>. Shared cleanup requires matching search and import records. Choose Keep forever to protect a file. Deletion through Sonarr or Radarr can be permanent.</small></div>
+<small>Review “Would remove” in <a href="./requests?view=acquisitions">Acquisitions</a>. Shared cleanup requires matching search and import records. Choose Keep forever to protect a file. Deletion through Sonarr or Radarr can be permanent.</small></div>
 </div></section>
-<section class="setting"><div><h2>Title matching</h2><p>Replay uses confident matches automatically when requests are on. Resolve uncertain matches in <a href="./requests#missing">Missing media</a>.</p></div>
+<section class="setting"><div><h2>Title matching</h2><p>Replay uses confident matches automatically when requests are on. Resolve uncertain matches in <a href="./requests?view=missing">Missing media</a>.</p></div>
 <div><div class="field-help"><label>Match guide listings against<select name="match"><option value="files">Mounted library files</option><option value="silo" {{'disabled' if not configured("silo")}} {{'selected' if match=='silo'}}>Silo API</option></select></label>
 {% if not configured("silo") %}<p><a href="./providers#silo">Connect Silo</a> with its server URL and API key to enable API matching.</p>{% endif %}</div>
 <details><summary>Advanced mappings</summary><label>Optional ID overrides · JSON<textarea name="mapping" rows="5">{{mapping}}</textarea></label></details></div></section>
