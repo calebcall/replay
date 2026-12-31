@@ -27,12 +27,12 @@
 <div class="lane">
 {% for s in row.slots %}
 {% set play=playback(s) %}{% set state='ready' if s.path else 'sub' if play.path else 'missing' %}
-{% set j=proposals.get((label(s),s.season,s.episode)) %}
+{% set j=proposals.get((label(s),s.season,s.episode)) or (proposals.get((label(s),s.season,0)) if not s.path and s.status in ["No file match","Proposed"] else none) %}
 <button class="block {{state}}" data-state="{{state}}" data-start="{{s.start}}" data-end="{{s.end}}" data-title="{{s.title}}" data-info="{{s.description|default('')}}" data-subtitle="{{s.subtitle|default('')}}" data-reason="{{s.status}}"
 data-number="{% if s.season %}S{{s.season}} E{{s.episode}}{% elif s.year %}{{s.year}}{% endif %}"
 {% if play.path %}data-preview="./preview/{{row.key}}/{{s.start}}.mp4"{% endif %}
 {% if state=='sub' %}data-why="{{play.reason|default('')}}" data-alt="{{play.title}} {% if play.season %}S{{play.season}} E{{play.episode}}{% else %}{{play.year}}{% endif %}"{% endif %}
-{% if admin and j and j.provider in ['sonarr','radarr'] %}data-key="{{j.key}}" data-provider="{{j.provider}}" data-id="{{j.external or ''}}"{% endif %}>
+{% if admin and j and j.provider in ['sonarr','radarr','seerr'] %}data-key="{{j.key}}" data-provider="{{j.provider}}" data-season="{{j.season}}" data-id="{{j.external or ''}}"{% endif %}>
 <span>{{s.title}}</span><small>{% if state=="sub" %}↳ {{play.title}} {% if play.season %}S{{play.season}} E{{play.episode}}{% endif %}{% else %}{% if s.season %}S{{s.season}} E{{s.episode}} · {% endif %}{{'Available' if state=='ready' else 'Filler' if row.filler!='off' else 'Off air'}}{% endif %}</small>
 </button>
 {% endfor %}

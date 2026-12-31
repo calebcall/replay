@@ -121,7 +121,9 @@ def discover(name, values):
         if not isinstance(fetch("/api/v2/catalog/filters"), dict):
             raise ValueError
     elif name == "seerr":
-        if not fetch("/api/v1/auth/me").get("id"):
+        if not fetch("/api/v1/auth/me").get("id") or not isinstance(
+            fetch("/api/v1/request?take=1").get("results"), list
+        ):
             raise ValueError
     else:
         if fetch("/api/v3/system/status")["appName"].lower() != name:
@@ -146,6 +148,15 @@ def save(name, changes, quality=None, interval=None):
         for k in keys(name):
             settings.pop(k, None)
         settings.update(changes)
+        if (
+            name == "seerr"
+            and connections.current.get("SEERR_URL", os.getenv("SEERR_URL"))
+            != settings.get("SEERR_URL", os.getenv("SEERR_URL"))
+            and db.execute(
+                "SELECT 1 FROM jobs WHERE provider='seerr' AND remote IS NOT NULL AND state NOT IN ('Removed','Available','Request failed','Declined','Blocked','Deleted in Seerr') LIMIT 1"
+            ).fetchone()
+        ):
+            raise ValueError("Tracked titles require migration")
         if name in QUALITY:
             for k in keys(name)[::2]:
                 if (

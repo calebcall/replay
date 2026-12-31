@@ -5,6 +5,8 @@ import os
 import sqlite3
 import time
 
+import requests
+
 import providers
 from lineup import CHANNELS, DATA
 
@@ -163,9 +165,34 @@ def update_job(db, jid, **changes):
     db.commit()
 
 
+def sync_seerr(db):
+    # These records never enter file ownership, pinning or cleanup.
+    rows = db.execute("""SELECT * FROM jobs WHERE provider='seerr' AND remote IS NOT NULL
+        AND state NOT IN ('Removed','Available','Declined','Request failed','Deleted in Seerr','Blocked')""").fetchall()
+    for row in rows:
+        try:
+            state = providers.seerr_status(row)
+            update_job(
+                db, row["id"], state=state, reason="Managed by Seerr", candidate=0
+            )
+        except (
+            providers.Hold,
+            KeyError,
+            ValueError,
+            TypeError,
+            requests.RequestException,
+        ) as exc:
+            reason = (
+                str(exc) if isinstance(exc, providers.Hold) else "Unable to check Seerr"
+            )
+            update_job(db, row["id"], reason=reason, candidate=0)
+            if not isinstance(exc, providers.Hold):
+                break
+
+
 def reconcile(db, slots, cfg, now, healthy, pending_only=False):
     for row in db.execute(
-        "SELECT * FROM jobs WHERE state IN ('Pending','Failed','Managed')"
+        "SELECT * FROM jobs WHERE provider!='seerr' AND state IN ('Pending','Failed','Managed')"
     ).fetchall():
         if pending_only and (row["state"] == "Managed" or row["created"] < now - 86400):
             continue
@@ -277,6 +304,7 @@ def run(db, result, cfg, now, valid=True):
         db.commit()
     if settings(db) != cfg:
         return
+    sync_seerr(db)
     reconcile(db, slots, cfg, now, healthy)
     save(
         db,
@@ -332,7 +360,16 @@ def request_once(db, key, tid):
         j
         and cfg[j["kind"]] == j["provider"]
         and (
-            (j["provider"] == "sonarr" and j["kind"] == "series" and j["episode"] > 0)
+            (
+                j["provider"] == "seerr"
+                and (
+                    (j["kind"] == "series" and j["season"] > 0)
+                    or (j["kind"] == "movie" and j["year"])
+                )
+            )
+            or (
+                j["provider"] == "sonarr" and j["kind"] == "series" and j["episode"] > 0
+            )
             or (j["provider"] == "radarr" and j["kind"] == "movie" and j["year"])
         )
         and j["last_end"] > now,
@@ -342,21 +379,24 @@ def request_once(db, key, tid):
         0 < tid < 2**31 and (not j["external"] or j["external"] == tid),
         "Check provider ID",
     )
-    tv = j["provider"] == "sonarr"
-    field = "tvdbId" if tv else "tmdbId"
-    hits = providers.api(
-        j["provider"],
-        "GET",
-        "/series/lookup" if tv else "/movie/lookup",
-        term=f"{j['identifier']}:{tid}",
-    )
-    providers.require(
-        len(hits) == 1
-        and hits[0][field] == tid
-        and hits[0]["title"].casefold() == j["title"].casefold()
-        and (tv or hits[0].get("year") == j["year"]),
-        "Provider title does not match the guide",
-    )
+    if j["provider"] == "seerr":
+        providers.seerr_payload(dict(j, external=tid))
+    else:
+        tv = j["provider"] == "sonarr"
+        field = "tvdbId" if tv else "tmdbId"
+        hits = providers.api(
+            j["provider"],
+            "GET",
+            "/series/lookup" if tv else "/movie/lookup",
+            term=f"{j['identifier']}:{tid}",
+        )
+        providers.require(
+            len(hits) == 1
+            and hits[0][field] == tid
+            and hits[0]["title"].casefold() == j["title"].casefold()
+            and (tv or hits[0].get("year") == j["year"]),
+            "Provider title does not match the guide",
+        )
     j.update(external=tid, quality=cfg[j["kind"] + "_quality"])
     db.execute("BEGIN IMMEDIATE")
     submit_proposals(db, cfg, now, [j])
@@ -398,6 +438,14 @@ def submit_proposals(db, cfg, now, proposals):
             (j["label"], j["season"], j["episode"], j["episode"]),
         ).fetchone():
             continue
+        if (
+            j["provider"] == "seerr"
+            and db.execute(
+                "SELECT 1 FROM jobs WHERE provider='seerr' AND kind=? AND external=? AND season=? AND state!='Removed'",
+                (j["kind"], j["external"], j["season"]),
+            ).fetchone()
+        ):
+            continue
         cols = "key,provider,external,label,title,kind,season,episode,year,last_end"
         cur = db.execute(
             f"INSERT INTO jobs({cols},state,created) VALUES(?,?,?,?,?,?,?,?,?,?,'Review',?)",
@@ -410,7 +458,10 @@ def submit_proposals(db, cfg, now, proposals):
                 db,
                 cur.lastrowid,
                 remote=remote,
-                state="Protected" if j["provider"] in ("silo", "seerr") else "Pending",
+                state={"silo": "Protected", "seerr": "Submitted"}.get(
+                    j["provider"], "Pending"
+                ),
+                reason="Managed by Seerr" if j["provider"] == "seerr" else "",
             )
         except Exception as e:
             update_job(
@@ -425,6 +476,7 @@ def submit_proposals(db, cfg, now, proposals):
 
 def poll_imports(db, lineup, now):
     """Check new imports without another EPG fetch, search or cleanup pass."""
+    sync_seerr(db)
     if not db.execute(
         "SELECT 1 FROM jobs WHERE state IN ('Pending','Failed') AND created>=?",
         (now - 86400,),

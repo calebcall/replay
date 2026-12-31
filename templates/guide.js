@@ -177,8 +177,18 @@ function openDetail(b) {
   };
   $("once").hidden = !d.key || d.end <= cursor();
   $("once").elements.once.value = d.key || "";
+  const seasonRequest = d.provider === "seerr" && Number(d.season) > 0;
   $("identifier").textContent =
-    d.provider === "sonarr" ? "TVDB series ID" : "TMDB movie ID";
+    d.provider === "sonarr"
+      ? "TVDB series ID"
+      : seasonRequest
+        ? "TMDB series ID"
+        : "TMDB movie ID";
+  $("once").querySelector("button").textContent = seasonRequest
+    ? "Request entire season " + d.season + " via Seerr"
+    : d.provider === "seerr"
+      ? "Request movie via Seerr"
+      : "Request once";
   $("pid").value = d.id || "";
   $("policy").hidden = !channel || !editable;
   $("policy").elements.alternate.value = station.id;

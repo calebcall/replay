@@ -8,9 +8,9 @@ Run `docker compose up -d --build` with Docker Compose 2.24 or later. Without a 
 
 ## Connect one channel
 
-1. Copy .env.example to .env, restrict its permissions with `chmod 600 .env`, and edit it. Set BIND to an IP on the Docker host that Silo can reach. BASE_URL must include the same address and published port. Use a trusted network. **All endpoints are unauthenticated.** Anyone with access can play the channels outside Silo. Restrict network access and use only libraries approved for every viewer. Replay cannot enforce individual profile restrictions. Keep it off the public internet.
+1. Copy .env.example to .env, restrict its permissions with `chmod 600 .env`, and edit it. Set BIND to an IP on the Docker host that Silo can reach. BASE_URL must include the same address and published port. Use a trusted network. **Playback endpoints are unauthenticated.** Anyone with access can play the channels outside Silo. Restrict network access and use only libraries approved for every viewer. Replay cannot enforce individual profile restrictions. Keep it off the public internet.
 2. Set XMLTV to a trusted HTTP(S) feed or put a guide in config and set XMLTV=/app/config/guide.xml.gz. Plain XML also works. Limit is 128 MiB uncompressed. Set CHANNELS to one exact XMLTV channel ID. Multiple IDs use commas. An empty selection processes all supported channels and disables submission. Start small to limit API calls. Use single quotes around URLs with dollar signs in Compose.
-3. Choose a matcher. For read-only coverage set MATCH_MODE=files and MEDIA_DIR to the directory containing TVShows and Movies. Skip step 4. This mode uses show directories with SxxEyy filenames and movie titles with years. It requires no API credentials, never submits requests and cannot delete media. Use /coverage.json for matched listings and scheduled seconds, including any time left over after playback.
+3. Choose a matcher. For read-only coverage set MATCH_MODE=files and MEDIA_DIR to the directory containing TVShows and Movies. Skip step 4. This mode uses show directories with SxxEyy filenames and movie titles with years. Filename matching itself requires no credentials. Leave automatic requests and cleanup disabled for read-only use. Use /coverage.json for matched listings and scheduled seconds, including any time left over after playback.
 
    For Silo matching use MATCH_MODE=silo. Set SILO_URL to the server origin and SILO_KEY to a key with catalog:read and requests scopes. An account key needs PROFILE_ID. Enable Silo Requests and its search provider. The key's viewer must see file paths. Check mount means Silo listed media but Replay could not read a corresponding file. Verify path permissions before changing any request settings.
 4. Map a common parent once. For a host file /mnt/nas/TV/show.mkv that Silo sees as /library/TV/show.mkv, set MEDIA_DIR=/mnt/nas and SILO_MEDIA_ROOT=/library. Compose mounts that directory read-only at /media. Container UID 10001 needs read and directory traversal permissions. Keep AUTO_REQUEST=false.
@@ -19,7 +19,7 @@ Run `docker compose up -d --build` with Docker Compose 2.24 or later. Without a 
 
 ## Requests and storage
 
-Open Requests at `/requests` or Settings at `/settings`. The original `/manage` link still opens Requests. The initial deployment has both providers off, request submission off and cleanup in dry run. The missing-media preview groups unfilled, identifiable slots by movie or season, or by episode for Sonarr. It is a planning estimate. Missing file matches can reflect naming differences. No provider is contacted by the preview in file mode.
+Open Requests at `/requests` or Settings at `/settings`. The original `/manage` link still opens Requests. The initial deployment has both providers off, request submission off and cleanup in dry run. The missing-media preview groups unfilled, identifiable slots by movie or season, or by episode for Sonarr. It is a planning estimate. Missing file matches can reflect naming differences. Smart playback can read configured library catalogs independently of requests.
 
 ### Management access
 
@@ -76,6 +76,15 @@ For a playback smoke test run `docker compose exec -T rewind python smoke.py`. I
 [Forgejo Actions](https://git.spammyhagar.com/caleb/rewind/actions) builds every push to main and accepts manual runs on main. The trusted host runner needs Git, Docker and the Forgejo Actions secret `REGISTRY_TOKEN` for caleb with `write:package`. The workflow fetches the public repository at the triggering revision. It runs the unit and playback tests in the built image before publishing.
 
 Pull `git.spammyhagar.com/caleb/rewind:stable` for the latest successful main build or replace `stable` with the full Git commit SHA to pin a release. Publishing does not automatically deploy to Komodo.
+
+### Seerr setup
+
+1. Open **Providers → Seerr**. Enter the URL reachable from Replay and the API key from Seerr’s General settings, or set SEERR_URL and SEERR_KEY in the deployment. Test connection checks both authentication and read access to requests. Save the connection.
+2. Under **Settings → Request providers**, choose Seerr for TV, movies or both. Save and let the guide refresh. This selection is independent of library matching and Smart playback.
+3. Under **Requests → Missing media** or in the TV guide, select a title and enter its TMDB ID. Confirm the movie or **entire season**. A manual request works with automation disabled. For individual episodes, use Sonarr.
+4. Replay checks the title, movie year or TV season and existing activity before submitting. A different season can be requested when another season already exists. Seerr handles approvals and download settings. API key privileges can allow immediate approval.
+
+Replay checks its own active Seerr requests on the guide refresh and minute polling cycle. The history shows the remote request number, approval and availability. Ambiguous responses require review. Failed or declined requests stay recorded to prevent resubmission. Seerr media is never eligible for Replay cleanup. Resolve requests in Seerr before changing servers.
 
 ### One-time episode test
 

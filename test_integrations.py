@@ -1,6 +1,7 @@
 import hashlib
 import os
 import tempfile
+from contextlib import closing
 from pathlib import Path
 from unittest import TestCase
 from unittest.mock import Mock, patch
@@ -45,6 +46,7 @@ class ProviderTests(TestCase):
                 "rootfolder": [{"path": "/TV"}],
                 "qualityprofile": [{"name": "HD", "id": 4}],
                 "me": {"id": 1},
+                "request?take=1": {"results": []},
                 "filters": {},
             }[url.split("/")[-1]],
         )
@@ -60,7 +62,7 @@ class ProviderTests(TestCase):
         self.assertEqual(
             self.post(action="save", key="new-private-key").status_code, 200
         )
-        with manager.connect() as db:
+        with closing(manager.connect()) as db:
             self.assertNotIn("new-private-key", manager.load(db, "connections", ""))
             self.assertEqual(manager.settings(db)["series_quality"], 4)
         integrations.restore()

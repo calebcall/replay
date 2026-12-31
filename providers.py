@@ -57,7 +57,6 @@ def api(provider, method, route, body=None, **params):
 
 
 def shared(job):
-    series = job["kind"] == "series"
     tid = job["external"]
     if job["provider"] == "silo":
         slot = dict(job, body=None)
@@ -70,29 +69,111 @@ def shared(job):
         )
         require(r.status_code == 201, f"Silo HTTP {r.status_code}")
         return r.json().get("id")
-    kind = "tv" if series else "movie"
-    detail = api("seerr", "GET", f"/{kind}/{tid}")
-    require(detail["id"] == tid, "Wrong title")
-    info = detail.get("mediaInfo") or {}
+    payload = seerr_payload(job)
+    result = api("seerr", "POST", "/request", payload)
     require(
-        not info.get("requests") and info.get("status", 1) in (1, 4),
-        "Existing Seerr activity",
+        type(result.get("id")) is int and result["id"] > 0,
+        "Check Seerr for an unconfirmed request",
     )
+    return result["id"]
+
+
+def seerr_payload(job):
+    """Re-check remote availability immediately before submitting."""
+    series = job["kind"] == "series"
+    kind = "tv" if series else "movie"
+    tid = job["external"]
+    detail = api("seerr", "GET", f"/{kind}/{tid}")
+    title = detail.get("name" if series else "title") or ""
+    require(
+        detail.get("id") == tid
+        and title.strip().casefold() == job["title"].strip().casefold(),
+        "Seerr title does not match the guide",
+    )
+    info = detail.get("mediaInfo") or {}
+    requests_for_title = info.get("requests") or []
     payload = {"mediaType": kind, "mediaId": tid}
-    if series:
+    if not series:
+        require(
+            job["year"] and (detail.get("releaseDate") or "")[:4] == str(job["year"]),
+            "Seerr release year does not match the guide",
+        )
+        require(
+            not requests_for_title and info.get("status", 1) == 1,
+            "Movie already available, requested or unavailable for requests",
+        )
+        return payload
+    number = job["season"]
+    require(
+        number > 0 and any(s["seasonNumber"] == number for s in detail["seasons"]),
+        "Unknown season",
+    )
+    require(
+        info.get("status", 1) in (1, 2, 3, 4),
+        "Series already available or unavailable for requests",
+    )
+    for existing in requests_for_title:
+        seasons = existing.get("seasons")
+        require(
+            seasons
+            and all(s.get("seasonNumber") not in (None, number) for s in seasons),
+            "Season already requested in Seerr",
+        )
+    require(
+        not any(
+            s["seasonNumber"] == number and s.get("status") != 1
+            for s in info.get("seasons") or []
+        ),
+        "Season already tracked in Seerr",
+    )
+    if info.get("status") in (2, 3, 4):
+        require(
+            requests_for_title or info.get("seasons"),
+            "Cannot verify Seerr season availability",
+        )
+    payload["seasons"] = [number]
+    return payload
+
+
+def seerr_status(job):
+    remote = int(job["remote"])
+    data = api("seerr", "GET", f"/request/{remote}")
+    media = data["media"]
+    tv = job["kind"] == "series"
+    require(
+        data["id"] == remote
+        and data["type"] == ("tv" if tv else "movie")
+        and media["tmdbId"] == job["external"]
+        and not data.get("is4k"),
+        "Verify Seerr request identity",
+    )
+    state = data["status"]
+    availability = media["status"]
+    if tv:
         n = job["season"]
-        require(
-            any(s["seasonNumber"] == n for s in detail["seasons"]), "Unknown season"
+        season = next((s for s in data["seasons"] if s["seasonNumber"] == n), None)
+        require(season, "Verify requested season in Seerr")
+        if state == 2 and season.get("status") in (3, 4, 5):
+            state = season["status"]
+        availability = next(
+            (s["status"] for s in media.get("seasons", []) if s["seasonNumber"] == n),
+            5 if availability == 5 else 1,
         )
-        require(
-            not any(
-                s["seasonNumber"] == n and s.get("status", 1) != 1
-                for s in info.get("seasons", [])
-            ),
-            "Season already tracked",
-        )
-        payload["seasons"] = [n]
-    return api("seerr", "POST", "/request", payload)["id"]
+    if state in (3, 4):
+        return "Declined" if state == 3 else "Request failed"
+    if state == 5 or availability == 5:
+        return "Available"
+    if state == 1:
+        return "Awaiting approval"
+    require(state == 2, "Unknown Seerr request status")
+    return {
+        1: "Approved",
+        2: "Approved",
+        3: "Processing",
+        4: "Partially available",
+        6: "Blocked",
+        7: "Deleted in Seerr",
+    }.get(availability, "Check Seerr")
 
 
 def is_shared(provider):

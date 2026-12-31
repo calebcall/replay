@@ -18,7 +18,7 @@
 {% if not report.healthy %}<p><em>Cleanup paused.</em> Every selected channel needs continuous guide coverage for the full lookahead.</p>{% endif %}
 <section id="history"><h2>Acquisition history</h2>
 {% if admin and jobs %}<form class="row" method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}"><button name="refresh">Refresh guide and imports</button></form>{% endif %}
-{% for j in jobs %}<div class="line"><div>{{j.title}} {{'S'~j.season if j.season}} {{'E'~j.episode if j.episode}} · {{j.provider}}<br><small>{{j.state}} · {{j.reason}} · Last scheduled end <time data-t="{{j.last_end}}"></time></small></div>
+{% for j in jobs %}<div class="line"><div>{{j.title}} {{'S'~j.season if j.season}} {{'E'~j.episode if j.episode}} · {{j.provider}}{% if j.provider=='seerr' and j.remote %} #{{j.remote}}{% endif %}<br><small>{{j.state}} · {{j.reason}} · Last scheduled end <time data-t="{{j.last_end}}"></time></small></div>
 {% if admin and j.state in ['Managed','Pending'] %}<form method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}"><button name="pin" value="{{j.id}}">{{'Release pin' if j.pinned else 'Keep forever'}}</button></form>{% endif %}</div>
 {% else %}<p>No acquisitions recorded. Existing library files are protected.</p>{% endfor %}</section>
 
@@ -26,11 +26,13 @@
 <p>Repeated airings are grouped. Check each title before submitting a request.</p>
 <div id="missing">
 {% for j in report.proposals %}<div class="line"><div>{{j.title}} {% if j.season %}<b>S{{j.season}}{{' E'~j.episode if j.episode}}</b>{% else %}{{j.year}}{% endif %}<br><small>Next slot · <time data-t="{{j.start}}"></time></small></div><em>{{'Provider off' if j.provider=='off' else j.provider|capitalize~' · '~(j.external or 'Needs '~j.identifier|upper~' ID')}}</em>
-{% if admin and j.provider=="sonarr" and j.episode %}<details><summary>Request once</summary><form method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}">
-<p>Search only for {{j.title}} S{{j.season}} E{{j.episode}}. This may add an unmonitored series to Sonarr. Automatic requests stay unchanged.</p>
+{% if admin and ((j.provider=="sonarr" and j.episode) or (j.provider=="seerr" and (j.season or j.year)) or (j.provider=="radarr" and j.year)) %}<details><summary>Request once</summary><form method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}">
+{% if j.provider=="sonarr" %}<p>Search only for {{j.title}} S{{j.season}} E{{j.episode}}. This may add an unmonitored series to Sonarr. Automatic requests stay unchanged.</p>
 <label>TVDB series ID<input type="number" min="1" required name="tvdb" value="{{j.external or ''}}"></label>
 
-<button name="once" value="{{j.key}}">Request episode</button></form></details>{% endif %}
+{% else %}<p>{{j.provider|capitalize}} will receive a request for {{j.title}} {% if j.season %}· entire season {{j.season}}{% else %}({{j.year}}){% endif %}. Automatic requests stay unchanged.</p>
+<label>TMDB {{'series' if j.season else 'movie'}} ID<input type="number" min="1" required name="provider_id" value="{{j.external or ''}}"></label>{% endif %}
+<button name="once" value="{{j.key}}">{{'Request entire season' if j.provider=='seerr' and j.season else 'Request episode' if j.episode else 'Request movie'}}</button></form></details>{% endif %}
 </div>{% else %}<p>No missing groups from the latest scan.</p>{% endfor %}
 <p hidden id="empty">No matching titles.</p></div></section>
 <script>
@@ -53,7 +55,7 @@ lookup.oninput=()=>{
 <div id="results"></div>
 <label>XMLTV channel IDs, comma separated<input id="channels" name="channels" required value="{{cfg.channels|join(', ')}}"></label>
 </div></section>
-<section id="providers" class="setting"><div><h2>Request providers</h2><p>Manage connections in <a href="./providers">Providers</a>. Shared providers protect existing titles from deletion.</p></div><div>
+<section id="providers" class="setting"><div><h2>Request providers</h2><p>Manage connections in <a href="./providers">Providers</a>. Seerr requests entire seasons. Sonarr targets individual episodes. Replay never deletes Seerr media.</p></div><div>
 <div class="fields">{% for k,opts in options.items() %}<label>{{'TV shows' if k=='series' else 'Movies'}}<select name="{{k}}">{% for opt in opts %}<option value="{{opt}}" {{'selected' if cfg[k]==opt}}>{{opt|capitalize}}</option>{% endfor %}</select></label>{% endfor %}</div>
 {% for provider,status in report.get('providers',{}).items() %}<div class="line"><b>{{provider|capitalize}}</b><small>{{status}}</small></div>{% endfor %}
 </div></section>

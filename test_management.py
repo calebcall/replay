@@ -76,7 +76,10 @@ class Management(TestCase):
         with patch.object(
             providers,
             "api",
-            side_effect=[{"id": 4, "seasons": [{"seasonNumber": 1}]}, {"id": 12}],
+            side_effect=[
+                {"id": 4, "name": "Example", "seasons": [{"seasonNumber": 1}]},
+                {"id": 12},
+            ],
         ) as api:
             self.assertEqual(providers.submit(j, self.db), 12)
             self.assertEqual(
