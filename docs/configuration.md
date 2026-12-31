@@ -132,3 +132,16 @@ On the first start against an existing database, Replay backs it up as before-ui
 - Run tests with Python 3.13+, `python -m pip install -r requirements.txt` and `python -m unittest`. The tests use a local simulated Silo API. The tests do not require access to a live server.
 
 For a playback smoke test run `docker compose exec -T replay python smoke.py`. It generates a temporary clip, streams three short slots and checks audio and video timestamps.
+
+## Publishing to Docker Hub
+
+The publishing workflow runs on pushes to `main`. It builds one image and runs the unit and playback tests before pushing to the primary registry. To also publish on Docker Hub, create a **public** repository there and configure these Actions settings on the source repository.
+
+| Setting | Kind | Value |
+| --- | --- | --- |
+| `DOCKERHUB_USERNAME` | Secret | Docker Hub login with access to the repository |
+| `DOCKERHUB_TOKEN` | Secret | Docker Hub access token with read and write permissions |
+| `DOCKERHUB_REPOSITORY` | Variable | Optional lowercase `namespace/name`. Defaults to `<username>/replay` |
+| `PUBLIC_SOURCE_URL` | Variable | Optional public project URL for the image source label |
+
+Leave all Docker Hub settings empty to publish only to the primary registry. Each registry gets a full commit SHA tag. The workflow updates `stable` only while that commit is still the tip of `main`. Consumers can pull `docker.io/<namespace>/<name>:stable` or pin the full SHA. Registry credentials belong in Actions secrets, never in Replay’s runtime environment.
