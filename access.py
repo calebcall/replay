@@ -1,6 +1,6 @@
 """Single-admin accounts and explicit reverse-proxy trust."""
 
-import hashlib
+import json
 import hmac
 import os
 import re
@@ -34,16 +34,6 @@ def mode():
 def account():
     with closing(manager.connect()) as db:
         return manager.load(db, "account", None)
-
-
-def setup_hash():
-    path = manager.DATA / "setup-key"
-    if not path.exists():
-        with os.fdopen(
-            os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w"
-        ) as f:
-            f.write(secrets.token_urlsafe(32))
-    return hashlib.sha256(path.read_bytes().strip()).hexdigest()
 
 
 def items(key):
@@ -230,12 +220,8 @@ def register(app):
     def signin():
         if g.get("user"):
             return redirect("./", 303)
-        record = account()
-        with lock:
-            if not record:
-                setup_hash()
         if request.method == "GET":
-            return render_template("login.html", setup=not record)
+            return render_template("login.html", setup=not account())
         name = request.form.get("username", "").strip()
         password = request.form.get("password", "")
         now = time.monotonic()
@@ -256,27 +242,27 @@ def register(app):
                 else:
                     accepted = False
             else:
-                key = request.form.get("setup_key", "")
-                accepted = bool(
-                    key
-                    and hmac.compare_digest(
-                        hashlib.sha256(key.encode()).hexdigest(), setup_hash()
-                    )
-                    and 0 < len(name) <= 64
-                    and 12 <= len(password) <= 256
+                if not (0 < len(name) <= 64 and 12 <= len(password) <= 256):
+                    return render_template("login.html", setup=True, error=True), 400
+                # Only the first submission can claim this installation, even
+                # when two processes both saw an empty account.
+                value = json.dumps(
+                    {"name": name, "hash": generate_password_hash(password)}
                 )
+                with closing(manager.connect()) as db:
+                    accepted = (
+                        db.execute(
+                            "INSERT INTO settings(name,value) VALUES('account',?) ON CONFLICT(name) DO NOTHING",
+                            (value,),
+                        ).rowcount
+                        == 1
+                    )
+                    db.commit()
                 if accepted:
-                    with closing(manager.connect()) as db:
-                        manager.save(
-                            db,
-                            "account",
-                            dict(name=name, hash=generate_password_hash(password)),
-                        )
-                    (manager.DATA / "setup-key").unlink(missing_ok=True)
                     failures.clear()
         if accepted:
             return login(name)
-        return render_template("login.html", setup=not record, error=True), 401
+        return render_template("login.html", setup=False, error=True), 401
 
     @app.post("/logout")
     def logout():

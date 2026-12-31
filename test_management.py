@@ -62,7 +62,7 @@ class Management(TestCase):
         self.assertEqual(m.plan([dict(self.slot, path="existing")], self.cfg), [])
 
     def test_admin(self):
-        http = signed_in("test")
+        http = signed_in()
         self.assertEqual(http.get("/manage").status_code, 200)
         self.assertEqual(http.post("/manage").status_code, 403)
         data = dict(self.cfg, csrf=token(http), channels="b,c", mapping="{}")
@@ -73,7 +73,7 @@ class Management(TestCase):
         self.assertEqual(m.settings(self.db)["channels"], ["b", "c"])
 
     def test_action_feedback(self):
-        http = signed_in("test")
+        http = signed_in()
         response = http.post("/manage", data={"csrf": token(http), "refresh": ""})
         self.assertEqual(response.location, "./requests#history")
         self.assertIn(b"Guide and import refresh queued.", http.get("/requests").data)
@@ -257,7 +257,7 @@ class Management(TestCase):
             )
 
     def test_one_time_sonarr(self):
-        http = signed_in("test")
+        http = signed_in()
         result = {"a": {"slots": [self.slot, dict(self.slot, episode=6)]}}
         cfg = dict(self.cfg, mapping={})
         m.save(self.db, "config", cfg)
@@ -307,7 +307,7 @@ class Management(TestCase):
         ):
             m.run(self.db, {"a": {"slots": [slot]}}, self.cfg, self.now)
             key = m.plan([slot], self.cfg)[0]["key"]
-            http = signed_in("test")
+            http = signed_in()
             data = dict(once=key, provider_id=3, csrf=token(http))
             lookup.return_value = [dict(tmdbId=3, title="Example", year=2002)]
             self.assertEqual(http.post("/manage", data=data).status_code, 409)
@@ -317,7 +317,7 @@ class Management(TestCase):
             self.assertEqual(send.call_args.args[0]["provider"], "radarr")
 
     def test_channel_policy_and_guide(self):
-        http = signed_in("test")
+        http = signed_in()
         data = dict(alternate="a", mode="channel")
         self.assertEqual(http.post("/manage", data=data).status_code, 403)
         self.assertEqual(

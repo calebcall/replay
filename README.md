@@ -32,7 +32,7 @@ Guide tiles use blue for series and purple for movies. Open a listing to check w
 
 Use HTTPS and restrict the service to trusted networks. The M3U playlist, XMLTV guide and live streams remain accessible without signing in so Silo can play them. Replay requires authentication for the UI, previews, reports and changes.
 
-Create the local administrator on first visit using a password of at least 12 characters. Read the one-time setup code with `docker compose exec replay cat /app/data/setup-key` after opening the sign-in page. The file is removed on setup. Change the password in Settings. Sessions expire after 12 hours or a restart.
+Until setup is complete, restrict access to the intended administrator. The first person to submit a valid username and password on the **Create administrator** page becomes the sole administrator. Use at least 12 characters for the password. Change the password in Settings. Sessions expire after 12 hours or a restart.
 
 ### Reverse proxy sign-in
 

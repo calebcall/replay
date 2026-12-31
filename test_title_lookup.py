@@ -30,7 +30,7 @@ class TitleTests(TestCase):
         )
         self.db = manager.connect()
         self.addCleanup(self.db.close)
-        self.client = signed_in("secret")
+        self.client = signed_in()
         self.cfg = dict(
             manager.DEFAULT, channels=["a", "b"], series="sonarr", movie="radarr"
         )

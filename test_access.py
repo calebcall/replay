@@ -14,8 +14,7 @@ def token(client):
         return s["csrf"]
 
 
-def signed_in(key):
-    (manager.DATA / "setup-key").write_text(key)
+def signed_in():
     client = app.app.test_client()
     client.get("/login")
     response = client.post(
@@ -23,7 +22,6 @@ def signed_in(key):
         data=dict(
             username="admin",
             password="test password 123",
-            setup_key=key,
             csrf=token(client),
         ),
     )
@@ -67,12 +65,11 @@ class AccessTests(TestCase):
         self.client.get("/login")
         data = dict(
             username="me",
-            password="twelve characters",
-            setup_key="bad",
+            password="short",
             csrf=token(self.client),
         )
-        self.assertEqual(self.client.post("/login", data=data).status_code, 401)
-        c = signed_in("secret")
+        self.assertEqual(self.client.post("/login", data=data).status_code, 400)
+        c = signed_in()
         self.assertNotIn(b"Management key", c.get("/settings").data)
         self.assertEqual(
             c.post(
@@ -94,6 +91,22 @@ class AccessTests(TestCase):
             ).status_code,
             303,
         )
+
+    def test_first_admin_cannot_be_replaced_by_stale_setup(self):
+        page = self.client.get("/login")
+        self.assertIn(b"Create administrator", page.data)
+        self.assertNotIn(b"setup_key", page.data)
+        data = dict(username="other", password="another password")
+        self.assertEqual(self.client.post("/login", data=data).status_code, 403)
+        data.update(csrf=token(self.client))
+        signed_in()
+        # Simulate a competing process creating the account after our read.
+        with patch.object(access, "account", return_value=None):
+            self.assertEqual(self.client.post("/login", data=data).status_code, 401)
+        self.assertEqual(access.account()["name"], "admin")
+        self.assertNotIn(b"Create administrator", self.client.get("/login").data)
+        self.assertEqual(self.client.post("/login", data=data).status_code, 401)
+        self.assertEqual(self.client.get("/settings").status_code, 303)
 
     def test_proxy(self):
         with patch.dict(
@@ -204,4 +217,4 @@ class AccessTests(TestCase):
                     manager.load(db, "preferences:proxy:alice", {})["favorites"],
                     ["abc"],
                 )
-        self.assertNotIn(b"--accent: #60a5fa;", signed_in("secret").get("/").data)
+        self.assertNotIn(b"--accent: #60a5fa;", signed_in().get("/").data)

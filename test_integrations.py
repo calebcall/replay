@@ -27,7 +27,7 @@ class ProviderTests(TestCase):
                 SONARR_SHARED="true",
             )
         )
-        self.client = signed_in("secret")
+        self.client = signed_in()
         self.data = dict(
             provider="sonarr",
             url="http://tv",

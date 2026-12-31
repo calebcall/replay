@@ -22,7 +22,7 @@ class BroadcastTests(TestCase):
         self.db = manager.connect()
         self.addCleanup(self.db.close)
         manager.save(self.db, "config", dict(manager.DEFAULT, channels=["a"]))
-        self.http = signed_in("secret")
+        self.http = signed_in()
         self.root = root / "filler"
         self.root.mkdir()
         (self.root / "clip.mp4").write_bytes(b"test")

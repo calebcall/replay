@@ -99,7 +99,7 @@ class ConfigTests(TestCase):
 
     def test_verified_switch(self):
         integrations.restore()
-        client = signed_in("start")
+        client = signed_in()
         form = dict(
             csrf=token(client),
             mode="proxy",
@@ -137,7 +137,6 @@ class ConfigTests(TestCase):
         integrations.restore()
         c = app.app.test_client()
         c.get("/login")
-        code = (self.root / "setup-key").read_text()
         self.assertEqual(
             c.post(
                 "/login",
@@ -145,7 +144,6 @@ class ConfigTests(TestCase):
                     csrf=token(c),
                     username="admin",
                     password="long password",
-                    setup_key=code,
                 ),
             ).status_code,
             303,
@@ -168,7 +166,7 @@ class ConfigTests(TestCase):
 
     def test_shared_cleanup_requires_explicit_opt_in(self):
         integrations.restore()
-        c = signed_in("secret")
+        c = signed_in()
         data = dict(
             csrf=token(c), match="files", AUTO_REQUEST="false", AUTO_CLEANUP="verified"
         )

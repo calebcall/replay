@@ -89,7 +89,7 @@ class SeerrTests(TestCase):
             manager.DEFAULT, series="seerr", movie="seerr", channels=["a"], hours=1
         )
         manager.save(self.db, "config", self.cfg)
-        self.client = signed_in("secret")
+        self.client = signed_in()
         self.slot = dict(
             title="Example",
             kind="series",
