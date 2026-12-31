@@ -124,7 +124,7 @@ def coverage(lineup, now, hours=48):
         def duration(s):
             return max(0, min(s["end"], now + hours * 3600) - max(now, s["start"]))
 
-        ready = [s for s in slots if s["path"]]
+        ready = [s for s in slots if s["path"] and not s.get("bonus")]
         rows.append(
             dict(
                 channel=key,

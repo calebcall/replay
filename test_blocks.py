@@ -77,7 +77,7 @@ class Blocks(unittest.TestCase):
             xml = ET.fromstring(app.app.test_client().get("/guide.xml").data)
         programmes = xml.findall("programme")
         self.assertEqual(programmes[3].findtext("episode-num"), "0.4.")
-        self.assertEqual(programmes[3].findtext("desc"), "Bonus episode")
+        self.assertEqual(programmes[3].findtext("desc"), "Bonus")
         self.assertEqual(programmes[5].findtext("title"), "Off air")
         self.assertEqual(
             [(p.get("start"), p.get("stop")) for p in programmes],
@@ -409,7 +409,7 @@ class Blocks(unittest.TestCase):
             xml = ET.fromstring(app.app.test_client().get("/guide.xml").data)
         self.assertEqual(
             [p.findtext("desc") for p in xml.findall("programme")],
-            [None, "Fill-in program", "Fill-in program", None],
+            [None, "Bonus", "Bonus", None],
         )
 
     def test_movie_tail_respects_modes_and_smart_rule(self):

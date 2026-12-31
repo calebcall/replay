@@ -105,6 +105,10 @@ function refreshTime() {
   }
   position();
 }
+function availabilityLabel(d) {
+  if (d.state === "bonus") return "Bonus";
+  return d.preview ? "Exact match" : "Missing";
+}
 for (const b of blocks) {
   const d = b.dataset,
     left = Math.max(0, (d.start - origin) / unit),
@@ -117,11 +121,7 @@ for (const b of blocks) {
   if (range) range.textContent = clock(d.start) + " – " + clock(d.end);
   b.title +=
     " · " +
-    (d.alt
-      ? "Playing instead: " + d.alt
-      : d.preview
-        ? "Exact match"
-        : "Missing");
+    (d.alt ? "Playing instead: " + d.alt : availabilityLabel(d));
   b.onclick = () => openDetail(b);
 }
 function stationOf(b) {
@@ -215,9 +215,7 @@ function filter() {
       clock(b.dataset.start),
       d.alt
         ? "Substitute for " + d.title + " " + d.number
-        : d.preview
-          ? "Exact match"
-          : "Missing",
+        : availabilityLabel(d),
     ].join(" · ");
     el.append(info);
     el.onclick = b.onclick;
@@ -338,9 +336,11 @@ function openDetail(b) {
       }[station.rule]
     : d.alt
       ? "Playing instead: " + d.alt + (d.why ? " · " + d.why : "")
-      : d.preview
-        ? "Available in your library"
-        : "Off air · " + d.reason;
+      : d.state === "bonus"
+        ? "Bonus · Extra programming from your library"
+        : d.preview
+          ? "Available in your library"
+          : "Off air · " + d.reason;
   const filler = {
     ident: "Station ID",
     off: "Off-air card",

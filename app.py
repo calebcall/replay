@@ -289,10 +289,10 @@ def home():
                 logo=ch.get("logo", ""),
                 slots=slots,
                 seconds=sum(map(duration, slots)),
-                matched=sum(duration(s) for s in slots if s["path"]),
-                filled=sum(
-                    duration(s) for s in slots if not s["path"] and playback(s)["path"]
+                matched=sum(
+                    duration(s) for s in slots if s["path"] and not s.get("bonus")
                 ),
+                playable=sum(duration(s) for s in slots if playback(s)["path"]),
             )
         )
     return render_template(
@@ -437,9 +437,7 @@ def guide():
                 s["title"] if s["path"] or s.get("idle") else break_title(ch)
             )
             if s.get("bonus"):
-                ET.SubElement(p, "desc").text = (
-                    "Fill-in program" if s.get("fill") else "Bonus episode"
-                )
+                ET.SubElement(p, "desc").text = "Bonus"
             if s["path"] and s["season"]:
                 ET.SubElement(
                     p, "episode-num", system="xmltv_ns"

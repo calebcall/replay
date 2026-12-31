@@ -606,6 +606,39 @@ class Management(TestCase):
             self.assertEqual(http.post("/manage", data=data).status_code, 303)
             self.assertEqual(send.call_args.args[0]["provider"], "radarr")
 
+    def test_guide_groups_both_bonus_sources_without_counting_exact_matches(self):
+        http = signed_in()
+        slots = [
+            dict(
+                self.slot,
+                start=self.now + i * 1800,
+                end=self.now + (i + 1) * 1800,
+                title=title,
+                path=f"/media/{i}.mkv",
+                status="Bonus",
+                bonus=True,
+                fill=bool(i),
+            )
+            for i, title in enumerate(["Example", "Similar"])
+        ]
+        channel = {"name": "Channel", "slots": slots}
+        with (
+            patch.object(app, "snapshot", {"a": channel}),
+            patch.object(app, "updated", self.now),
+        ):
+            page = http.get("/").data
+            self.assertEqual(page.count(b'data-state="bonus"'), 2)
+            self.assertEqual(page.count("Bonus · S1:E5".encode()), 2)
+            self.assertNotIn(b"Fill-in", page)
+            self.assertIn(b"0%</b> exact coverage", page)
+            self.assertIn(b"100%</b> playable", page)
+            self.assertEqual(
+                http.get("/coverage.json").json["channels"][0]["matched"], 0
+            )
+            self.assertEqual(
+                http.get("/guide.xml").data.count(b"<desc>Bonus</desc>"), 2
+            )
+
     def test_channel_policy_and_guide(self):
         http = signed_in()
         data = dict(alternate="a", mode="channel")

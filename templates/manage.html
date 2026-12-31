@@ -159,7 +159,7 @@ if(location.hash==='#missing' && !location.search)location.replace('./requests?v
 <div class="save"><button>Save channels</button></div></form></div>
 <div data-panel="playback" hidden><form method="post" action="./manage">
 <input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="section" value="playback">
-<section class="setting"><div><h2>Playback timing</h2><p>Play full episodes back to back. Replay uses saved time for same-series bonus episodes when they fit. Short gaps stay off air.</p></div>
+<section class="setting"><div><h2>Playback timing</h2><p>Play full episodes back to back. Replay prefers bonus episodes from the same series. Smart can also use similar shows and movies that fit. Short gaps stay off air.</p></div>
 <div><label>Schedule<select name="timing" id="timing">
 {% for value, title in [('bonus','Bonus episodes · resync at show changes'),('daily','Bonus episodes · daily resync'),('compact','Back to back · no bonus episodes'),('fixed','Original broadcast starts')] %}
 <option value="{{value}}" {{'selected' if cfg.timing==value}}>{{title}}</option>{% endfor %}</select></label>

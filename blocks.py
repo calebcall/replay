@@ -355,7 +355,7 @@ def daily_pack(
                             episode=episode,
                             year=0,
                             path=path,
-                            status="Bonus episode",
+                            status="Bonus",
                         ), duration
 
             def fill_in():
@@ -363,7 +363,7 @@ def daily_pack(
                 if item:
                     keys = ("title", "kind", "season", "episode", "year", "path")
                     return dict(
-                        {k: item[k] for k in keys}, status="Fill-in", fill=True
+                        {k: item[k] for k in keys}, status="Bonus", fill=True
                     ), item["measured"] + 1
 
             if fill:
@@ -412,7 +412,7 @@ def pack(group, pool, reserved, length, bonus, cursor, warm, recent=None, fill=N
                     },
                     start=at - duration,
                     end=at,
-                    status="Fill-in",
+                    status="Bonus",
                     bonus=True,
                     fill=True,
                     source_end=stop,
@@ -476,7 +476,7 @@ def pack(group, pool, reserved, length, bonus, cursor, warm, recent=None, fill=N
                     episode=episode,
                     year=0,
                     path=path,
-                    status="Bonus episode",
+                    status="Bonus",
                     bonus=True,
                     source_end=slot["end"],
                 )

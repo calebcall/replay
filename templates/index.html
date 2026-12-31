@@ -18,12 +18,12 @@
 <button id="favorites" aria-pressed="false">{{star()}} Favorites <span id="favCount"></span></button>
 <span class="spacer"></span>
 <select id="kind" aria-label="Program type"><option value="">Program type</option><option value="series">Series</option><option value="movie">Movies</option><option value="other">Other</option></select>
-<select id="filter" aria-label="Availability"><option value="">Availability</option><option value="ready">Exact match</option><option value="sub">Substitute</option><option value="missing">Missing</option></select>
+<select id="filter" aria-label="Availability"><option value="">Availability</option><option value="ready">Exact match</option><option value="sub">Substitute</option><option value="bonus">Bonus</option><option value="missing">Missing</option></select>
 </div>
 <p id="prefError" role="alert" hidden>Couldn’t save your preference. Reload the page and try again.</p>
 {% set total=rows|sum(attribute='seconds') or 1 %}
 {% set exact=rows|sum(attribute='matched') %}
-{% set filled=rows|sum(attribute='filled') %}
+{% set playable=rows|sum(attribute='playable') %}
 <section class="schedule">
 <div class="toolbar row">
 <button aria-label="Previous hour" id="back">‹</button>
@@ -42,15 +42,15 @@
 <button class="favorite" aria-label="Favorite {{row.name}}" aria-pressed="{{'true' if row.key in favorites else 'false'}}">{{star()}}</button></div>
 <div class="lane">
 {% for s in row.slots %}
-{% set play=playback(s) %}{% set state='ready' if s.path else 'sub' if play.path else 'missing' %}
+{% set play=playback(s) %}{% set state='bonus' if s.bonus else 'ready' if s.path else 'sub' if play.path else 'missing' %}
 {% set j=proposals.get((label(s),s.season,s.episode)) or (proposals.get((label(s),s.season,0)) if not s.path and s.status in ["No file match","Proposed"] else none) %}
 <button class="block {{state}}" data-state="{{state}}" data-kind="{{s.kind or 'other'}}" data-start="{{s.start}}" data-end="{{s.end}}" data-title="{{s.title}}" data-info="{{s.description|default('')}}" data-subtitle="{{s.subtitle|default('')}}" data-reason="{{s.status}}"
 data-number="{% if s.season %}S{{s.season}} E{{s.episode}}{% elif s.year %}{{s.year}}{% endif %}"
 {% if play.path %}data-preview="./preview/{{row.route}}/{{s.start}}.mp4"{% endif %}
 {% if state=='sub' %}data-why="{{play.reason or ('Same series' if play.season and play.title==s.title else 'Channel rerun')}}" data-alt="{{play.title}}{% if play.season %} S{{play.season}} E{{play.episode}}{% elif play.year %} ({{play.year}}){% endif %}"{% endif %}
-{% if admin and j and j.provider in ['sonarr','radarr','seerr'] %}data-key="{{j.key}}" data-provider="{{j.provider}}" data-season="{{j.season}}" data-id="{{j.external or ''}}"{% endif %}>
+{% if admin and not s.bonus and j and j.provider in ['sonarr','radarr','seerr'] %}data-key="{{j.key}}" data-provider="{{j.provider}}" data-season="{{j.season}}" data-id="{{j.external or ''}}"{% endif %}>
 <span class="copy"><span class="programme">{{play.title}}{% if not play.season and play.year and s.kind=='movie' %} ({{play.year}}){% endif %}</span>
-<small>{% if state=='sub' %}<span aria-hidden="true">⇄ </span>{% if play.season %}S{{play.season}}:E{{play.episode}} · {% endif %}Substitute{% else %}{% if s.fill %}Fill-in · {% elif s.bonus %}Bonus · {% elif state=='missing' and not s.idle %}Missing · {% endif %}{% if s.season %}S{{s.season}}:E{{s.episode}}{% if s.subtitle %} · {{s.subtitle}}{% endif %}{% else %}<span class="range"></span>{% if s.rating %} · {{s.rating}}{% endif %}{% endif %}{% endif %}</small></span>
+<small>{% if state=='sub' %}<span aria-hidden="true">⇄ </span>{% if play.season %}S{{play.season}}:E{{play.episode}} · {% endif %}Substitute{% else %}{% if s.bonus %}Bonus · {% elif state=='missing' and not s.idle %}Missing · {% endif %}{% if s.season %}S{{s.season}}:E{{s.episode}}{% if s.subtitle %} · {{s.subtitle}}{% endif %}{% else %}<span class="range"></span>{% if s.rating %} · {{s.rating}}{% endif %}{% endif %}{% endif %}</small></span>
 </button>
 {% endfor %}
 </div></div>
@@ -64,7 +64,7 @@ data-number="{% if s.season %}S{{s.season}} E{{s.episode}}{% elif s.year %}{{s.y
 <form id="policy" method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="alternate"><label>When the scheduled file is missing<select name="mode"><option value="off">No substitute</option><option value="series">Another episode of this show</option><option value="channel">Same show, then a channel rerun</option><option value="smart">Smart · same show, then similar programming</option></select></label><label>When nothing matches or playback ends early<select name="fill"><option value="off">Off-air card</option><option value="ident">Station ID and up next</option><option value="clips">Filler clips</option></select></label><label>On-screen graphics<select name="branding"><option value="none">None</option><option value="station">Station name</option><option value="full">Station name and Now / Next</option></select></label><a href="./settings#filler">Choose filler clips ↗</a><p>Smart matches genre and length from your library. With daily resync or bonus episodes, it also fills long gaps.</p><button>Save playback rule</button></form>
 <a id="live">Open channel stream ↗</a></dialog>
 </div></section>
-<div class="coverage"><a href="./settings#channels-section">Manage channels</a><span id="stamp">{{hours}} hours · {% if updated %}Updated <time data-t="{{updated}}"></time>{% endif %}</span><span><b>{{(100*exact/total)|round|int}}%</b> exact coverage</span><span><b>{{(100*(exact+filled)/total)|round|int}}%</b> playable with substitutes</span><a href="./coverage.json">Coverage JSON ↗</a></div>
+<div class="coverage"><a href="./settings#channels-section">Manage channels</a><span id="stamp">{{hours}} hours · {% if updated %}Updated <time data-t="{{updated}}"></time>{% endif %}</span><span><b>{{(100*exact/total)|round|int}}%</b> exact coverage</span><span><b>{{(100*playable/total)|round|int}}%</b> playable including substitutes and bonuses</span><a href="./coverage.json">Coverage JSON ↗</a></div>
 </main>
 <dialog id="links"><button class="close" aria-label="Close">×</button><h2>Connect to Silo</h2><p>Use these URLs for your Live TV playlist and guide.</p>
 {% for label,url in [('M3U playlist','channels.m3u'),('XMLTV guide','guide.xml')] %}<label>{{label}}<input readonly onclick="this.select()" value="{{base}}/{{url}}"></label>{% endfor %}</dialog>
