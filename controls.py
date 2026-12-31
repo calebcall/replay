@@ -1,5 +1,6 @@
 import json
 import threading
+import time
 from contextlib import closing
 
 import requests
@@ -10,11 +11,64 @@ import connections
 import filler
 import manager
 import providers
+import title_lookup
 
 wake = threading.Event()
 
 
 def register(app):
+    @app.post("/match")
+    def match_title():
+        with closing(manager.connect()) as db:
+            report = manager.load(db, "report", {})
+            cfg = manager.settings(db)
+            j = next(
+                (
+                    item
+                    for item in report.get("proposals", [])
+                    if item["key"] == request.form.get("key")
+                ),
+                None,
+            )
+            if (
+                not j
+                or j["provider"] not in title_lookup.ARR
+                or cfg[j["kind"]] != j["provider"]
+                or j["last_end"] <= time.time()
+            ):
+                return {"message": "This listing changed. Refresh the guide."}, 409
+            approved = cfg["mapping"].get(j["label"], {}).get(j["identifier"])
+            if approved:
+                match = title_lookup.selected(db, j)
+                return {
+                    "approved": True,
+                    "match": match
+                    if match and match["id"] == approved
+                    else {"id": approved, "title": j["title"]},
+                    "choices": [],
+                }
+            try:
+                if "choice" in request.form:
+                    match = title_lookup.choose(db, j, int(request.form["choice"]))
+                    return {"match": match, "choices": []}
+                term = request.form.get("term", "").strip()[:160]
+                choices = title_lookup.lookup(
+                    db, j, term, refresh="term" in request.form
+                )
+                return {"match": title_lookup.selected(db, j), "choices": choices}
+            except providers.Hold as exc:
+                return {"message": str(exc)}, 409
+            except (
+                requests.RequestException,
+                ValueError,
+                KeyError,
+                AttributeError,
+                TypeError,
+            ):
+                return {
+                    "message": "Could not search the provider. Check its connection and retry."
+                }, 502
+
     @app.get("/requests")
     @app.get("/settings")
     @app.route("/manage", methods=["GET", "POST"])
@@ -141,6 +195,13 @@ def register(app):
                             400,
                             "Check the numeric limits, provider choices and ID mappings.",
                         )
+                    if "silo" in (new["series"], new["movie"]) and not (
+                        connections.get("SILO_URL") and connections.get("SILO_KEY")
+                    ):
+                        abort(
+                            400,
+                            "Connect Silo under Providers before choosing it for requests.",
+                        )
                     db.execute("UPDATE jobs SET candidate=0")
                     manager.save(db, "config", new)
                     flash("Settings saved. Guide refresh queued.")
@@ -149,14 +210,33 @@ def register(app):
                     "./requests#history" if "pin" in request.form else "./settings", 303
                 )
             jobs = db.execute("SELECT * FROM jobs ORDER BY id DESC").fetchall()
+            report = manager.load(db, "report", {})
+            matches = {
+                (r["provider"], r["label"]): r
+                for r in db.execute(
+                    "SELECT provider,label,choice,results != '[]' AS found FROM title_matches"
+                )
+            }
+            for j in report.get("proposals", []):
+                if j["provider"] not in title_lookup.ARR:
+                    continue
+                j["external"] = cfg["mapping"].get(j["label"], {}).get(j["identifier"])
+                row = matches.get((j["provider"], j["label"]))
+                if row:
+                    j["matched"] = json.loads(row["choice"]) if row["choice"] else None
+                    j["found"] = bool(row["found"])
             return render_template(
                 "manage.html",
                 page="settings" if request.path == "/settings" else "requests",
                 cfg=cfg,
                 options=manager.OPTIONS,
                 limits=manager.LIMITS,
+                silo_ready=bool(
+                    connections.get("SILO_URL") and connections.get("SILO_KEY")
+                ),
+                approvals=title_lookup.approvals(cfg, matches),
                 mapping=json.dumps(cfg["mapping"], indent=2),
-                report=manager.load(db, "report", {}),
+                report=report,
                 jobs=jobs,
                 admin=True,
                 account_exists=bool(access.account())

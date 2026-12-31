@@ -59,7 +59,7 @@ data-number="{% if s.season %}S{{s.season}} E{{s.episode}}{% elif s.year %}{{s.y
 <div id="matches" hidden></div>
 </div><dialog id="detail" aria-labelledby="title"><button class="close" aria-label="Close">×</button><small id="when"></small><h2 id="title"></h2><p id="description"></p><p id="availability"></p>
 <video hidden controls playsinline></video><button id="watch">Preview · up to 15s</button>
-<form id="once" method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="once"><label id="identifier" for="pid"></label><input name="provider_id" id="pid" required type="number" min="1"><button>Request once</button></form>
+<form id="once" method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="once">{% include "title-match.html" %}<label id="identifier" for="pid"></label><input name="provider_id" id="pid" required type="number" min="1"><button class="send-request">Request once</button></form>
 <form id="policy" method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="alternate"><label>When the scheduled file is missing<select name="mode"><option value="off">No substitute</option><option value="series">Another episode of this show</option><option value="channel">Same show, then a channel rerun</option><option value="smart">Smart · same show, then similar programming</option></select></label><label>When nothing matches or playback ends early<select name="fill"><option value="off">Off-air card</option><option value="ident">Station ID and up next</option><option value="clips">Filler clips</option></select></label><label>On-screen graphics<select name="branding"><option value="none">None</option><option value="station">Station name</option><option value="full">Station name and Now / Next</option></select></label><a href="./settings#filler">Choose filler clips ↗</a><p>Smart uses measured runtimes and shared genres across the guide and mounted Sonarr and Radarr libraries, with a two-hour repeat guard. Playback stops at the next scheduled boundary. Short files use the channel’s filler setting.</p><button>Save playback rule</button></form>
 <a id="live">Open channel stream ↗</a></dialog>
 </div></section>
@@ -68,4 +68,5 @@ data-number="{% if s.season %}S{{s.season}} E{{s.episode}}{% elif s.year %}{{s.y
 <dialog id="links"><button class="close" aria-label="Close">×</button><h2>Connect to Silo</h2><p>Use these URLs for your Live TV playlist and guide.</p>
 {% for label,url in [('M3U playlist','channels.m3u'),('XMLTV guide','guide.xml')] %}<label>{{label}}<input readonly onclick="this.select()" value="{{base}}/{{url}}"></label>{% endfor %}</dialog>
 <script>const csrf={{session.csrf|tojson}}, serverNow={{now}}, demo={{demo|tojson}}, editable={{(admin and files and not demo)|tojson}};
+{% include 'title-match.js' %}
 {% include 'guide.js' %}</script></body></html>

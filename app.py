@@ -21,6 +21,7 @@ import filler
 import integrations
 import manager
 import preferences
+import title_lookup
 from library import Library, coverage, playback, schedule_alternates
 from lineup import DATA, Silo, env, parse, read_feed
 
@@ -167,6 +168,8 @@ def refresh():
             with closing(manager.connect()) as db:
                 filler.apply(result, filler.settings(db))
             snapshot, updated, problem = result, int(time.time()), ""
+            if source:
+                title_lookup.pending.set()
         except Exception as exc:
             problem = type(exc).__name__
             if isinstance(exc, requests.HTTPError):
@@ -178,7 +181,9 @@ def refresh():
                 with closing(manager.connect()) as db:
                     db.execute("UPDATE jobs SET candidate=0")
                     report = manager.load(db, "report", {})
-                    manager.save(db, "report", dict(report, healthy=False))
+                    manager.save(
+                        db, "report", dict(report, healthy=False, scan_valid=False)
+                    )
             except Exception:
                 logging.error("Cannot update scan status")
         deadline = time.monotonic() + interval
@@ -538,6 +543,9 @@ def live(key):
 
 if __name__ == "__main__":
     integrations.restore()
+    threading.Thread(
+        target=title_lookup.worker, args=(manager.connect, manager.load), daemon=True
+    ).start()
     threading.Thread(target=refresh, daemon=True).start()
     serve(
         app,

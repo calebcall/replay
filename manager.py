@@ -8,6 +8,7 @@ import requests
 
 import connections
 import providers
+import title_lookup
 from lineup import DATA
 
 OPTIONS = {
@@ -41,6 +42,8 @@ def connect():
     db = sqlite3.connect(DATA / "rewind.db", timeout=10)
     db.row_factory = sqlite3.Row
     db.executescript("""
+    CREATE TABLE IF NOT EXISTS title_matches(provider TEXT,label TEXT,choice TEXT,results TEXT,updated INTEGER,
+        PRIMARY KEY(provider,label));
     CREATE TABLE IF NOT EXISTS settings(name TEXT PRIMARY KEY,value TEXT);
     CREATE TABLE IF NOT EXISTS parents(provider TEXT,external INTEGER,url TEXT,remote INTEGER,path TEXT,PRIMARY KEY(provider,external));
     CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY, key TEXT, provider TEXT,external INTEGER,
@@ -352,6 +355,8 @@ def run(db, result, cfg, now, valid=True):
         "report",
         {
             "healthy": healthy,
+            "scan_valid": valid,
+            "selection": cfg["channels"],
             "updated": now,
             "proposals": proposals,
             "channels": list(result),
@@ -369,7 +374,10 @@ def request_once(db, key, tid):
     cfg = settings(db)
     report = load(db, "report", {})
     providers.require(
-        cfg["channels"] and report.get("healthy") and now - report["updated"] < 86400,
+        cfg["channels"]
+        and now - report.get("updated", 0) < 86400
+        and report.get("selection", cfg["channels"]) == cfg["channels"]
+        and (report.get("healthy") or report.get("scan_valid")),
         "Refresh the guide before requesting",
     )
     j = next((x for x in report["proposals"] if x["key"] == key), None)
@@ -379,6 +387,7 @@ def request_once(db, key, tid):
         and (
             (
                 j["provider"] == "seerr"
+                and report.get("healthy")
                 and (
                     (j["kind"] == "series" and j["season"] > 0)
                     or (j["kind"] == "movie" and j["year"])
@@ -392,6 +401,15 @@ def request_once(db, key, tid):
         and j["last_end"] > now,
         "No matching upcoming programme",
     )
+    j = dict(j)
+    j["external"] = cfg["mapping"].get(j["label"], {}).get(j["identifier"])
+    match = title_lookup.selected(db, j) if j["provider"] in title_lookup.ARR else None
+    if match and j["external"] and match["id"] != j["external"]:
+        match = None
+    if match:
+        providers.require(
+            tid == match["id"], "The saved match changed. Reload before requesting."
+        )
     providers.require(
         0 < tid < 2**31 and (not j["external"] or j["external"] == tid),
         "Check provider ID",
@@ -410,7 +428,12 @@ def request_once(db, key, tid):
         providers.require(
             len(hits) == 1
             and hits[0][field] == tid
-            and hits[0]["title"].casefold() == j["title"].casefold()
+            and hits[0]["title"].casefold() == (match or j)["title"].casefold()
+            and (
+                not match
+                or not match.get("year")
+                or hits[0].get("year") == match["year"]
+            )
             and (tv or hits[0].get("year") == j["year"]),
             "Provider title does not match the guide",
         )

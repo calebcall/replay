@@ -50,7 +50,11 @@ Choose TV and movie providers independently. Open Providers to test and save con
 - Choose **Shared library** for existing Sonarr and Radarr servers. Select the root folders mapped to /media/TVShows and /media/Movies. Only approved IDs can submit automatically. Replay never adopts existing titles. New entries use a rewind tag, a unique subfolder and monitoring off. Moving, monitoring or changing tags ends management. Shared cleanup requires explicit opt-in under Settings → Matching and automation.
 - Choose **Dedicated to Replay** only for separate instances with exclusive writable roots at /rewind/TVShows or /rewind/Movies. Mount the same parent read-only for Replay using TEMP_MEDIA_DIR. Sonarr targets individual episodes and Radarr targets movies. Check Review records before retrying.
 
-Approve an exact title by entering mappings such as `{"series:The Office":{"tmdb":2316,"tvdb":73244},"movie:Heat:1995":{"tmdb":949}}`. Sonarr uses TVDB, other adapters use TMDB. The older config/mapping.json can still guide Silo matches, but dashboard approval is required for automation. Replay checks for acquired files each refresh. The budget stops new submissions once recorded managed bytes reach the threshold. Pending downloads, season packs, shared-provider media and recycle bins can consume additional space. Use a filesystem quota for a hard limit.
+Replay searches Sonarr and Radarr by title after guide scans. It remembers a unique exact match and requires the release year for movies. For an ambiguous title, open **Match title** in Missing media or the TV guide. Search again if needed, pick the right version and save the match. Episodes of that series share the selection. A saved match alone never starts a download.
+
+For recurring requests, check titles under **Settings → Approved titles** and save. A series approval covers all upcoming episodes. Automatic requests must also be enabled. Advanced mappings remain available for manual IDs.
+
+Replay checks for acquired files each refresh. The budget stops new submissions once recorded managed bytes reach the threshold. Pending downloads, season packs, shared-provider media and recycle bins can consume additional space. Use a filesystem quota for a hard limit.
 
 ### Retention
 
@@ -86,7 +90,7 @@ Replay checks its own active Seerr requests on the guide refresh and minute poll
 
 ### One-time episode test
 
-With Sonarr selected and a complete guide, open a missing episode on the management page and choose **Request once**. Enter the show's exact TVDB ID when prompted. The action verifies the title and applies the daily limit, storage limit and duplicate checks. It can add an unmonitored show and issue one episode search even when automatic requests are off. It never saves a recurring title approval. Use **Refresh guide and imports** to check progress. Review an uncertain result in Sonarr before taking further action.
+With Sonarr selected, open a missing episode in Requests. Confirm the match and choose **Request episode**. A successful current scan can support a one-time Sonarr or Radarr request even if another channel has gaps. Cleanup still requires full coverage. The action verifies the title and applies the daily limit, storage limit and duplicate checks. It can add an unmonitored show and issue one episode search even when automatic requests are off. It never saves a recurring title approval. Use **Refresh guide and imports** to check progress. Review an uncertain result in Sonarr before taking further action.
 
 Replay checks pending imports every minute during the first 24 hours. These checks update in-memory slots without submitting requests or running retention. Refresh the guide in Silo to pick up changes to previously unavailable listings.
 

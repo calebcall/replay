@@ -16,6 +16,7 @@ from flask import abort, flash, jsonify, redirect, render_template, request
 import connections
 import manager
 import migration
+import providers
 from lineup import read_feed
 
 NAMES = {
@@ -235,6 +236,15 @@ def save(name, changes, quality=None, interval=None, options=None, *, account=No
         db.execute("BEGIN IMMEDIATE")
         if connections.stale():
             raise ValueError("Settings changed. Reload before saving.")
+        if name == "silo" and not changes:
+            cfg = manager.settings(db)
+            if connections.get("MATCH_MODE") == "silo" or "silo" in (
+                cfg["series"],
+                cfg["movie"],
+            ):
+                raise providers.Hold(
+                    "Switch matching and request providers away from Silo before disconnecting it."
+                )
         settings = connections.current.copy()
         for k in keys(name):
             settings.pop(k, None)
@@ -363,6 +373,8 @@ def register(app, wake):
                         if not 60 <= interval <= 86400:
                             raise ValueError
                 save(name, changes, quality, interval, options)
+            except providers.Hold as exc:
+                return jsonify(message=str(exc)), 409
             except (
                 ParseError,
                 DefusedXmlException,

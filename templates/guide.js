@@ -366,12 +366,20 @@ function openDetail(b) {
       : seasonRequest
         ? "TMDB series ID"
         : "TMDB movie ID";
-  $("once").querySelector("button").textContent = seasonRequest
+  const arr = ["sonarr", "radarr"].includes(d.provider);
+  $("once").matchScope = null;
+  $("once").querySelector(".title-match").hidden = !arr;
+  $("identifier").hidden = arr;
+  $("pid").type = arr ? "hidden" : "number";
+  $("once").querySelector(".send-request").disabled = false;
+  $("once").querySelector(".send-request").textContent = seasonRequest
     ? "Request entire season " + d.season + " via Seerr"
     : d.provider === "seerr"
       ? "Request movie via Seerr"
       : "Request once";
   $("pid").value = d.id || "";
+  if (arr && !$("once").hidden)
+    matchTitle($("once"), d.key, d.title, d.provider);
   $("policy").hidden = !channel || !editable;
   $("policy").elements.alternate.value = station.id;
   $("policy").elements.mode.value = station.rule;
