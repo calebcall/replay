@@ -2,6 +2,26 @@
 
 [Back to the quick start](../README.md)
 
+## Filename matching
+
+Mounted file matching works without a Silo API key. Use separate `TVShows` and `Movies` directories under `MEDIA_DIR`. Replay ignores case, accents, spaces and punctuation when comparing titles. A listing with a regional qualifier such as `(UK)` requires that edition. An unqualified listing can use a single regional folder such as `The Office (US)`. Competing folders are ambiguous. Common provider tags such as `{tvdb-123}` and `[tmdb-456]` are ignored, not used to identify the title.
+
+| Example path under the media directory | Match |
+| --- | --- |
+| `TVShows/Example (2020) {tvdb-123}/Season 02/Example - S02E03.mkv` | Season 2, episode 3 |
+| `TVShows/Example/Example.2x03.1080p.mp4` | Season 2, episode 3 |
+| `TVShows/Example Season 2 Episode 3.mkv` | Season 2, episode 3 |
+| `TVShows/Example/Staffel 2/Episode 03.mkv` | Season 2, episode 3 |
+| `TVShows/Example/02/03 - Title.mkv` | Season 2, episode 3 |
+| `TVShows/Example/Season 3/301.mkv` | Season 3, episode 1 |
+| `TVShows/Example/Season 21/301.mkv` | Season 21, episode 301 |
+| `Movies/Arrival.2016.1080p.mkv` | Arrival (2016) |
+| `Movies/Arrival (2016)/Arrival.mkv` | Arrival (2016) |
+
+Explicit season and episode numbers in a filename take priority over the season folder. Episode-only names need a season folder. A TV listing’s air year can differ from the show’s premiere year, so Replay leaves competing show folders and multiple file versions ambiguous. Combined episodes, disc images and supplemental clips are excluded from single-episode matching.
+
+For air-date names, absolute numbering, or matches that depend on Silo metadata, connect **Providers → Silo** and select Silo API matching under **Settings → Matching and automation**. Silo must already have linked the file to the requested episode, and Replay still needs a readable mount. Set `SILO_MEDIA_ROOT` to the path Silo sees for the parent of your media folders. The guide must identify the episode by season and number. See [Silo’s naming rules](https://github.com/Silo-Server/silo-server/blob/878cd81c9c73fa17494292ac6c96f02f61e74619/docs/architecture/media-naming.md).
+
 ## Interactive guide and playback rules
 
 Open the guide at the service root. Select a programme for its original listing, substitute details, a short preview from the beginning of the file, or a one-time request for an eligible missing episode or movie. Requests require a verified provider ID. Search and availability filters show upcoming listings across the current guide. Coverage uses the playback timeline, with idle time counted separately from playable files.

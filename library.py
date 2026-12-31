@@ -1,25 +1,43 @@
-"""Read-only filename index for an initial coverage estimate without Silo credentials."""
+"""Read-only library index and fallback programming for mounted media."""
 
 import os
-import re
-import unicodedata
 from collections import defaultdict
+from pathlib import Path
 
 from broadcast import smart_choice
+from naming import (
+    EXTRA,
+    VIDEO,
+    normalize,
+    season_folder,
+    show_folder,
+    title_year,
+)
+from naming import episode as parse_episode
 
-VIDEO = {".mkv", ".mp4", ".avi", ".m4v", ".ts", ".mov", ".mpg", ".mpeg", ".webm"}
-YEAR = re.compile(r"(?<!\d)((?:19|20)\d{2})(?!\d)")
-EPISODE = re.compile(r"(?i)(?<![a-z0-9])s(\d{1,3})[ ._-]*e(\d{1,4})(?!\d|e\d|-e?\d)")
 
-
-def normalize(title):
-    return "".join(
-        c for c in unicodedata.normalize("NFKD", title).casefold() if c.isalnum()
-    )
-
-
-def title_of(name):
-    return normalize(re.split(r"\s*[\[({]|\s+-\s+\d{4}\b", name)[0])
+def videos(folder, *, nested=False):
+    """Yield media and top-level folders using directory entry types on network mounts."""
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            if entry.name.startswith("."):
+                continue
+            path = Path(entry.path)
+            if entry.is_dir(follow_symlinks=False):
+                if not nested:
+                    yield path, True
+                elif not EXTRA.search(entry.name) and entry.name.casefold() not in {
+                    "specials",
+                    "bdmv",
+                    "video_ts",
+                }:
+                    yield from videos(path, nested=True)
+            elif (
+                path.suffix.lower() in VIDEO
+                and not EXTRA.search(path.stem)
+                and entry.is_file(follow_symlinks=False)
+            ):
+                yield path, False
 
 
 class Library:
@@ -27,27 +45,49 @@ class Library:
         self.files = defaultdict(list)
         self.shows = defaultdict(set)
         wanted = {normalize(s["title"]) for s in slots}
-        for folder in (root / "TVShows").iterdir():
-            name = title_of(folder.name)
-            if name not in wanted or not folder.is_dir() or folder.is_symlink():
+        wanted.discard("")
+        for folder, directory in videos(root / "TVShows"):
+            if not directory:
+                token = parse_episode(folder.stem)
+                if token:
+                    season, number, (name, year) = token
+                    if name in wanted:
+                        self.shows[name].add((name, year))
+                        self.files[name, season, number].append(folder)
                 continue
-            self.shows[name].add(folder.name)
-            for path in folder.rglob("*"):
-                match = EPISODE.search(path.stem)
-                if match and path.suffix.lower() in VIDEO:
-                    self.files[name, int(match[1]), int(match[2])].append(path)
-        for folder in (root / "Movies").iterdir():
-            match = YEAR.search(folder.name, 1)
-            if not match or folder.is_symlink():
+            title, alias, pack, year = show_folder(folder.name)
+            names = {title, alias} & wanted
+            if not names:
                 continue
-            name = normalize(folder.name[: match.start()])
+            for name in names:
+                self.shows[name].add(folder.name if pack is None else (title, year))
+            for path, _ in videos(folder, nested=True):
+                season = pack
+                for segment in path.relative_to(folder).parts[:-1]:
+                    hint = season_folder(segment)
+                    if hint is not None:
+                        season = hint
+                token = parse_episode(path.stem, season)
+                if token:
+                    for name in names:
+                        self.files[name, token[0], token[1]].append(path)
+
+        for folder, directory in videos(root / "Movies"):
+            name, year = title_year(folder.name if directory else folder.stem)
             if name not in wanted:
                 continue
-            for path in [folder] if folder.is_file() else folder.glob("*"):
-                if path.suffix.lower() in VIDEO and not re.search(
-                    r"(?i)\b(trailer|sample|featurette)\b", path.stem
-                ):
-                    self.files[name, int(match[1]), 0].append(path)
+            if not directory:
+                if year:
+                    self.files[name, year, 0].append(folder)
+                continue
+            for path, _ in videos(folder, nested=True):
+                file_name, file_year = title_year(path.stem)
+                if year and normalize(path.stem) == name:
+                    file_name, file_year = name, year
+                if file_year and (file_name != name or (year and year != file_year)):
+                    continue
+                if year or file_year:
+                    self.files[name, year or file_year, 0].append(path)
 
     def resolve(self, s):
         name = normalize(s["title"])

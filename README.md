@@ -10,7 +10,7 @@ Replay runs as a separate Docker service. You can get your first channel playing
 
 ### 1. Prepare your library
 
-You need Docker with Compose v2, an XMLTV URL or file, and a folder containing both `Movies` and `TVShows`. The default file matcher looks for a movie year or an episode number.
+You need Docker with Compose v2, an XMLTV URL or file, and a folder containing both `Movies` and `TVShows`. The default file matcher uses a title and release year for movies, or a show title, season and episode number for TV. See [supported filenames](docs/configuration.md#filename-matching) for more layouts.
 
 ```text
 /srv/media/
