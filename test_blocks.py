@@ -165,6 +165,7 @@ class Blocks(unittest.TestCase):
                 path = folder / f"Library {show}" / f"S01E{n:02d}.mkv"
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b"episode")
+                self.files[str(path)] = 1260
                 items.append(
                     dict(
                         title=f"Library {show}",
@@ -368,8 +369,7 @@ class Blocks(unittest.TestCase):
             new = self.build("bonus", previous={"a": {"slots": old}}, now=now)
             self.assertEqual(new, [s for s in old if s["end"] > now])
 
-    def test_movie_tail_stays_off_air_in_bonus_mode(self):
-        catalog = self.fill_catalog(1, 2)
+    def movie(self, room):
         movie = self.root / "Movies" / "Feature (2020).mkv"
         movie.write_bytes(b"movie")
         self.files[str(movie)] = 5400
@@ -381,15 +381,84 @@ class Blocks(unittest.TestCase):
                 episode=0,
                 year=2020,
                 start=0,
-                end=7200,
+                end=5400 + room,
                 genres=["comedy"],
                 rating="TV-14",
                 path=str(movie),
                 status="Ready",
             )
         ]
+
+    def test_movie_tail_fits_two_episodes_before_next_start(self):
+        self.movie(2763)
+        catalog = self.fill_catalog(1, 3)
+        for item, seconds in zip(catalog, [2400, 1402, 1361]):
+            item["measured"] = seconds - 1
+            self.files[item["path"]] = seconds
+        self.slots.append(dict(self.slots[0], title="Next", start=8163, end=13563))
+        built = self.fill("bonus", catalog)
+        slots = built["a"]["slots"]
+        self.assertEqual([s["start"] for s in slots], [0, 5400, 6802, 8163])
+        self.assertEqual([s["episode"] for s in slots if s.get("fill")], [2, 3])
+        self.assertEqual(slots[2]["end"], slots[3]["start"])
+        self.assertEqual(slots[3]["title"], "Next")
+        for now in (30, 5460, 6900):
+            again = self.fill("bonus", catalog, built, now)["a"]["slots"]
+            self.assertEqual(again, [s for s in slots if s["end"] > now])
+        with patch.object(app, "snapshot", built):
+            xml = ET.fromstring(app.app.test_client().get("/guide.xml").data)
+        self.assertEqual(
+            [p.findtext("desc") for p in xml.findall("programme")],
+            [None, "Fill-in program", "Fill-in program", None],
+        )
+
+    def test_movie_tail_respects_modes_and_smart_rule(self):
+        self.movie(1800)
+        catalog = self.fill_catalog(1, 2)
+        slots = self.fill("bonus", catalog)["a"]["slots"]
+        self.assertTrue(slots[1]["fill"])
+        self.assertEqual((slots[2]["start"], slots[2]["end"]), (6660, 7200))
+        for mode, rule in (
+            ("fixed", "smart"),
+            ("compact", "smart"),
+            ("bonus", "series"),
+            ("bonus", "off"),
+        ):
+            self.assertFalse(
+                any(
+                    s.get("fill")
+                    for s in self.fill(mode, catalog, rule=rule)["a"]["slots"]
+                )
+            )
+
+    def test_movie_tail_rechecks_runtime_and_never_repeats_one_file(self):
+        self.movie(2520)
+        catalog = self.fill_catalog(1, 2)
+        self.files[catalog[0]["path"]] = 1260.5
+        slots = self.fill("bonus", catalog)["a"]["slots"]
+        self.assertEqual(sum(bool(s.get("fill")) for s in slots), 1)
+        self.assertTrue(slots[-1]["idle"])
+        self.assertEqual(slots[-1]["end"], 7920)
+        self.files[catalog[0]["path"]] = 0
         slots = self.fill("bonus", catalog)["a"]["slots"]
         self.assertEqual(
-            [(s["start"], s["end"], bool(s.get("idle"))) for s in slots],
-            [(0, 5400, False), (5400, 7200, True)],
+            [s["path"] for s in slots if s.get("fill")], [catalog[1]["path"]]
         )
+
+    def test_movie_tail_compares_single_and_unrelated_pairs(self):
+        self.movie(2520)
+        catalog = self.fill_catalog(3, 1)
+        catalog[0]["measured"] = 2519
+        self.files[catalog[0]["path"]] = 2520
+
+        def chosen():
+            return [
+                s["path"]
+                for s in self.fill("bonus", catalog)["a"]["slots"]
+                if s.get("fill")
+            ]
+
+        self.assertEqual(chosen(), [catalog[0]["path"]])
+        catalog[0]["measured"] = 2399
+        self.files[catalog[0]["path"]] = 2400
+        self.assertCountEqual(chosen(), [c["path"] for c in catalog[1:]])

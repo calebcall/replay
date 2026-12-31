@@ -124,3 +124,11 @@ class CatalogPoolTests(TestCase):
         self.api.side_effect = providers.Hold("offline")
         with self.assertLogs(level="WARNING"):
             self.assertEqual(catalog_pool.load(self.feed, self.rules), [])
+
+    def test_playable_listings_still_need_fillers(self):
+        self.serve(series=[self.base], episodes=[self.episode])
+        self.target["path"] = "/media/feature.mkv"
+        self.assertEqual(catalog_pool.load(self.feed, self.rules), [])
+        self.api.assert_not_called()
+        pool = catalog_pool.load(self.feed, self.rules, fill_gaps=True)
+        self.assertEqual([s["title"] for s in pool], ["Off guide"])

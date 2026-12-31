@@ -44,12 +44,12 @@ Replay also saves measured file lengths and reads a file again only after its si
 
 Choose a schedule under **Settings → Playback**. The stream, Replay guide and XMLTV export use the same timeline. Requests and retention still follow the source listings.
 
-- **Bonus episodes** (default) plays consecutive episodes of the same scheduled show back to back, even when substitutes come from different series. After each airing, Replay checks the saved time against up to eight nearby local episodes of that series, preferring the same season and excluding scheduled files. On Smart channels, similar library programs fill remaining series-block tails longer than 15 minutes. It reserves time for the remaining programs and starts the next scheduled show on time.
+- **Bonus episodes** (default) plays consecutive episodes of the same scheduled show back to back, even when substitutes come from different series. After each airing, Replay checks the saved time against up to eight nearby local episodes of that series, preferring the same season and excluding scheduled files. On Smart channels, Replay also fills gaps longer than 15 minutes after movies and series blocks. It compares single programs and pairs by runtime, preferring a single program on a tie, then consecutive episodes. It verifies file lengths before scheduling them and checks again if time remains. It reserves time for the remaining programs and starts the next scheduled show on time.
 - **Daily resync** carries unused time across series changes. Pick a local time and time zone (initially midnight UTC). Replay realigns at the first broadcast start at or after that time. Movies play in sequence. Missing listings and guide gaps contribute time for bonuses. Replay prefers unused episodes from series already played that day on the channel, including verified Sonarr imports. It can reuse scheduled episodes with a two-hour buffer around other plays. If no full episode fits, the remaining time stays off air before resync. On Smart channels, similar library programs fill the gaps that remain.
 - **Back to back** keeps the original show boundaries and skips bonus episodes.
 - **Original broadcast starts** keeps each program at its listed start.
 
-Four 22-minute episodes in two hours can fit a fifth episode and leave ten minutes off air. Replay never requests bonus files or inserts ads. Block tails stay off air even when station clips are configured. Refreshing the guide keeps an active episode in place. Restarting the service rebuilds timing from the remaining listings.
+Four 22-minute episodes in two hours can fit a fifth episode and leave ten minutes off air. Replay never requests bonus files or inserts ads. Any time left after whole programs fit stays off air, even when station clips are configured. Refreshing the guide keeps an active episode in place. Restarting the service rebuilds timing from the remaining listings.
 
 ## Broadcast filler
 
@@ -60,7 +60,7 @@ Mount approved clips read-only under `/app/data/filler`. Open Settings → Playb
 
 ### Smart fallback and on-screen graphics
 
-In file mode, stations use **Smart** unless you choose another rule. It tries the same season first, then other seasons. If those fail, Replay considers exact matches across stations and the mounted libraries indexed by shared Sonarr and Radarr instances. It reads their catalogs only for missing Smart slots, even when automatic requests are disabled. This uses the existing provider URL, key, root and shared settings. A provider outage leaves guide matches available. A title does not have to appear anywhere in the guide.
+In file mode, stations use **Smart** unless you choose another rule. It tries the same season first, then other seasons. If those fail, Replay considers exact matches across stations and the mounted libraries indexed by shared Sonarr and Radarr instances. It reads their catalogs for missing Smart slots and to fill gaps in Bonus episodes and Daily resync, even when automatic requests are disabled. This uses the existing provider URL, key, root and shared settings. A provider outage leaves guide matches available. A title does not have to appear anywhere in the guide.
 
 With **Daily resync** and **Bonus episodes**, Smart also fills gaps of more than 15 minutes that have no matching substitute, including sports and paid programming. It picks whole episodes and movies that share a genre with nearby listings, rotates between titles and avoids repeating a file within 12 hours. The guide marks them **Fill-in**. If the library has nothing suitable that fits, the time stays off air. Fill-ins never trigger requests. Channels set to another rule are not filled.
 

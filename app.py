@@ -152,7 +152,13 @@ def refresh():
                     failures += 1
             managed = {}
             progress.stage("Finding substitutes")
-            pool = catalog_pool.load(result, rules) if files else ()
+            pool = (
+                catalog_pool.load(
+                    result, rules, fill_gaps=cfg["timing"] in ("bonus", "daily")
+                )
+                if files
+                else ()
+            )
 
             active_hours = cfg["hours"]
             with closing(manager.connect()) as db:

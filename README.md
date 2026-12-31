@@ -111,7 +111,7 @@ For LAN addresses, enable **Allow private network addresses** on both sources. R
 
 ## Customize playback
 
-Under **Settings → Playback**, Replay defaults to playing consecutive episodes back to back. Four 22-minute episodes in a two-hour block leave room for a fifth episode and ten minutes off air. The next show starts on schedule. The exported guide reflects actual playback.
+Under **Settings → Playback**, Replay defaults to playing consecutive episodes back to back. Four 22-minute episodes in a two-hour block leave room for a fifth episode and ten minutes off air. On Smart channels, Replay also checks for whole programs from your library that fit after a movie or series block. The next show starts on schedule. The exported guide reflects actual playback.
 
 Choose **Daily resync** to carry saved time across show changes until a local time you choose. Select a channel name in the guide to configure substitutes for missing programs.
 

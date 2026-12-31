@@ -107,12 +107,12 @@ def entries(provider, slots):
                     yield candidate(base, e["episodeFile"], roots, e)
 
 
-def load(channels, rules):
-    """Index library files that share a genre with a Smart channel that has gaps."""
+def load(channels, rules, *, fill_gaps=False):
+    """Smart channels can need fill-ins even when every listing has a file."""
     wanted = {}
     for key, ch in channels.items():
-        if rules.get(key, DEFAULT_RULE) != "smart" or all(
-            s["path"] for s in ch["slots"]
+        if rules.get(key, DEFAULT_RULE) != "smart" or (
+            not fill_gaps and all(s["path"] for s in ch["slots"])
         ):
             continue
         for s in ch["slots"]:

@@ -2,6 +2,7 @@
 
 import math
 import zlib
+from bisect import bisect_right
 from collections import defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -122,6 +123,105 @@ class FillIn:
                 and (shared := broadcast.shared_genres(wanted, item))
             ]
         return key, self.matches[key]
+
+    def best_fit(self, items, start, room, recent, durations):
+        """Compare singles and pairs by runtime without trying every combination."""
+        buckets = defaultdict(list)
+        episodes = {}
+        seen = set()
+        for overlap, item in items:
+            path = item["path"]
+            seconds = durations.get(path, item["measured"] + 1)
+            if (
+                path in seen
+                or path in self.unavailable
+                or start - recent.get(path, -math.inf) < self.REPEAT
+                or not self.SHORTEST <= seconds <= room
+            ):
+                continue
+            seen.add(path)
+            rank = self.rank(start, overlap, item)
+            buckets[seconds].append((rank, item))
+            if item["kind"] == "series":
+                episodes[item["title"], item["season"], item["episode"]] = (
+                    seconds,
+                    rank,
+                    item,
+                )
+        if not buckets:
+            return ()
+
+        # Only two distinct files per duration are needed, even for equal halves.
+        times = sorted(buckets)
+        best = None
+        choice = ()
+
+        def consider(seconds, priority, *entries):
+            nonlocal best, choice
+            ranks = tuple(entry[0] for entry in entries)
+            score = (ranks[0][0], room - seconds, priority, ranks)
+            if best is None or score < best:
+                best = score
+                choice = tuple(entry[1] for entry in entries)
+
+        for seconds in times:
+            buckets[seconds].sort(key=lambda entry: entry[0])
+            consider(seconds, 0, buckets[seconds][0])
+        # Favor consecutive episodes in playback order over unrelated pairs.
+        for (title, season, episode), (seconds, rank, item) in episodes.items():
+            nxt = episodes.get((title, season, episode + 1))
+            if nxt and seconds + nxt[0] <= room and item["path"] != nxt[2]["path"]:
+                consider(seconds + nxt[0], 1, (rank, item), nxt[1:])
+        for seconds in times:
+            first = buckets[seconds][0]
+            index = bisect_right(times, room - seconds) - 1
+            if index >= 0 and times[index] == seconds and len(buckets[seconds]) == 1:
+                index -= 1
+            if index >= 0:
+                other = times[index]
+                second = buckets[other][int(other == seconds)]
+                consider(seconds + other, 2, first, second)
+        return choice
+
+    def tail(self, start, end, recent, length, warm):
+        """Use provider estimates for selection, then verify only the chosen files."""
+        durations = {}
+        # Bound repeated NAS probes if files disappeared or runtimes are stale.
+        retries = 8
+        tried = set()
+        for slot in sorted(self.guide, key=lambda s: abs(s["start"] - start)):
+            if end - start <= self.SHORTEST:
+                return
+            key = tuple(slot["genres"]), slot.get("rating", "")
+            if key in tried:
+                continue
+            tried.add(key)
+            items = self.similar(slot, "movie")[1] + self.similar(slot, "series")[1]
+            while end - start > self.SHORTEST and retries:
+                picks = self.best_fit(items, start, end - start, recent, durations)
+                if not picks:
+                    break
+                paths = [item["path"] for item in picks]
+                for item in picks:
+                    if not broadcast.available(item):
+                        self.unavailable.add(item["path"])
+                if any(path in self.unavailable for path in paths):
+                    retries -= 1
+                    continue
+                warm(paths)
+                for path in paths:
+                    durations[path] = length(path)
+                if (
+                    any(durations[path] < self.SHORTEST for path in paths)
+                    or sum(durations[path] for path in paths) > end - start
+                ):
+                    retries -= 1
+                    continue
+                for item in picks:
+                    seconds = durations[item["path"]]
+                    self.aired[item["title"]] = start
+                    yield item, seconds
+                    start += seconds
 
     def pick(self, start, end, recent):
         if end - start <= self.SHORTEST:
@@ -357,9 +457,8 @@ def pack(group, pool, reserved, length, bonus, cursor, warm, recent=None, fill=N
                 room -= seconds
                 if room <= 0:
                     break
-    if bonus and fill and series(group[0]):
-        while item := fill.pick(cursor, boundary, recent):
-            duration = item["measured"] + 1
+    if bonus and fill:
+        for item, duration in fill.tail(cursor, boundary, recent, length, warm):
             reserved.add(item["path"])
             cursor += duration
             recent[item["path"]] = cursor
