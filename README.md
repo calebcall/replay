@@ -119,6 +119,8 @@ Choose **Daily resync** to carry saved time across show changes until a local ti
 
 Connect Sonarr, Radarr, Seerr or Silo under **Providers**, then choose TV and movie providers in **Settings → Request providers**. Check **Requests → Missing media** before enabling automation. Sonarr targets individual episodes. Seerr and Silo request entire seasons.
 
+Sonarr and Radarr choose the folders and filenames for new titles. Replay records ownership in its own database without adding a Replay tag or naming prefix. Stopping Replay leaves those titles usable in your library.
+
 Automatic requests start off. **Zero means no daily limit.** Set a positive cap before enabling automation if you want to limit the initial queue. Cleanup starts in dry run.
 
 [Configuration guide](docs/configuration.md) · [Playback timing](docs/configuration.md#playback-timing) · [Request providers](docs/configuration.md#provider-setup) · [Retention](docs/configuration.md#retention) · [Proxy sign-in](docs/configuration.md#reverse-proxy-sign-in)

@@ -52,6 +52,8 @@ def connect():
     CREATE TABLE IF NOT EXISTS local_sessions(digest TEXT PRIMARY KEY, username TEXT NOT NULL, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS settings(name TEXT PRIMARY KEY,value TEXT);
     CREATE TABLE IF NOT EXISTS parents(provider TEXT,external INTEGER,url TEXT,remote INTEGER,path TEXT,PRIMARY KEY(provider,external));
+    CREATE TABLE IF NOT EXISTS parent_tags(provider TEXT,external INTEGER,tags TEXT NOT NULL,
+        PRIMARY KEY(provider,external));
     CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY, key TEXT, provider TEXT,external INTEGER,
       label TEXT,title TEXT,kind TEXT,season INTEGER,episode INTEGER,year INTEGER,state TEXT,created INTEGER,
       last_end INTEGER,remote TEXT,pinned INTEGER DEFAULT 0,file_id INTEGER,path TEXT,size INTEGER DEFAULT 0,

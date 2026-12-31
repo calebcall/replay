@@ -64,10 +64,10 @@ class SharedCleanup(TestCase):
             "/queue/details": self.queue,
         }[route]
 
-    def setup_job(self, p="sonarr", capture=True):
+    def setup_job(self, p="sonarr", capture=True, native=False):
         tv = p == "sonarr"
         kind = "series" if tv else "movie"
-        name = "replay-" + "a" * 32
+        name = "Sample (2024)" if native else "replay-" + "a" * 32
         self.path = self.local / name / "test.mkv"
         self.path.parent.mkdir()
         self.path.write_bytes(b"clip")
@@ -78,7 +78,7 @@ class SharedCleanup(TestCase):
             tmdbId=7,
             path=remote,
             monitored=False,
-            tags=[8],
+            tags=[] if native else [8],
             movieFileId=5,
         )
         self.episodes = [
@@ -91,6 +91,8 @@ class SharedCleanup(TestCase):
             "INSERT INTO parents VALUES(?,?,?,?,?)",
             (p, 7, connections.get(p.upper() + "_URL"), 3, remote),
         )
+        if native:
+            self.db.execute("INSERT INTO parent_tags VALUES(?,?,?)", (p, 7, "[]"))
         self.db.commit()
         self.slot = dict(
             title="Sample",
@@ -438,6 +440,23 @@ class SharedCleanup(TestCase):
         self.scan(9000)
         self.scan(15000)
         self.assertEqual(self.deletes, [("radarr", "/moviefile/5")])
+
+    def test_cleanup_native_path_without_tag(self):
+        self.setup_job(native=True)
+        connections.current["AUTO_CLEANUP"] = "verified"
+        self.scan(5000)
+        self.scan(8600)
+        self.assertEqual(self.deletes, [("sonarr", "/episodefile/5")])
+
+    def test_missing_tag_record_never_adopts_native_folder(self):
+        self.setup_job(native=True)
+        connections.current["AUTO_CLEANUP"] = "verified"
+        self.db.execute("DELETE FROM parent_tags")
+        self.db.commit()
+        self.scan(5000)
+        self.scan(8600)
+        self.assertFalse(self.deletes)
+        self.assertIn("missing ownership", self.job()["reason"])
 
     def test_unverified_command(self):
         self.setup_job(capture=False)

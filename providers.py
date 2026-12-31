@@ -1,9 +1,9 @@
 """Provider adapters. Existing Arr titles are never adopted."""
 
+import json
 import os
 import re
 import time
-import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -233,13 +233,33 @@ def provider_status(cfg):
     return results
 
 
-def replay_tag(provider, create=False):
+def original_tags(provider, tid, path, db):
+    row = db.execute(
+        "SELECT tags FROM parent_tags WHERE provider=? AND external=?", (provider, tid)
+    ).fetchone()
+    if row:
+        return json.loads(row["tags"])
+    # Only older installs created a Replay directory and tag. Never infer
+    # ownership of an untagged title from a missing database record.
+    require(
+        re.fullmatch(r"replay-[0-9a-f]{32}", path.name),
+        "Protected · missing ownership record",
+    )
     tags = api(provider, "GET", "/tag")
-    match = next((t for t in tags if t["label"] == "replay"), None)
-    if not match and create:
-        match = api(provider, "POST", "/tag", {"label": "replay"})
-    require(match and match["label"] == "replay", "Replay ownership tag missing")
-    return match["id"]
+    legacy = [t["id"] for t in tags if t["label"] == "replay"]
+    require(len(legacy) == 1, "Replay ownership tag missing")
+    return legacy
+
+
+def title_folder(path, remote, local):
+    folder = Path(path)
+    require(
+        folder != remote and folder.is_relative_to(remote) and ".." not in folder.parts,
+        "Root changed",
+    )
+    mounted = local / folder.relative_to(remote)
+    require(mounted.resolve() == mounted, "Title folder contains a symlink")
+    return mounted
 
 
 def parent(job, db, create=False):
@@ -279,14 +299,12 @@ def parent(job, db, create=False):
         require(len(matches) == 1, "Unknown or existing title")
         if shared_instance:
             check_provider(provider, job["quality"])
-        path = root + "/replay-" + uuid.uuid4().hex
-        require(
-            local.is_dir() and not os.path.lexists(local / Path(path).name),
-            "Check temporary mount",
-        )
+        require(local.is_dir() and not local.is_symlink(), "Check library mount")
+        # A provider can create an empty directory during the POST. Remember
+        # existing names first so unmanaged library folders stay protected.
+        existing = set(os.listdir(local))
         payload = dict(
             matches[0],
-            path=path,
             rootFolderPath=root,
             monitored=False,
             qualityProfileId=job["quality"],
@@ -294,26 +312,43 @@ def parent(job, db, create=False):
             if tv
             else {"searchForMovie": False},
         )
-        if shared_instance:
-            payload["tags"] = [replay_tag(provider, True)]
+        # Let the provider build its own path and keep its season-folder default.
+        for key in ("path", "folderName", "tags"):
+            payload.pop(key, None)
         if tv:
-            payload["seasonFolder"] = True
             for season in payload.get("seasons", []):
                 season["monitored"] = False
         obj = api(provider, "POST", route, payload)
         require(
-            obj["path"] == path and obj[field] == tid, "Provider changed path or ID"
+            obj[field] == tid and obj.get("id") and obj.get("path"),
+            "Unexpected provider title",
         )
-        db.execute(
-            "INSERT INTO parents VALUES(?,?,?,?,?)",
-            (provider, tid, url, obj["id"], path),
-        )
-        db.commit()
-    require(Path(obj["path"]).parent == remote, "Root changed")
-    if shared_instance:
+        mounted = title_folder(obj["path"], remote, local)
         require(
-            obj.get("tags") == [replay_tag(provider)], "Tag changed, title protected"
+            (
+                mounted.name not in existing
+                if mounted.parent == local
+                else not mounted.exists()
+            )
+            and not obj.get("hasFile")
+            and not obj.get("movieFileId")
+            and not (obj.get("statistics") or {}).get("episodeFileCount"),
+            "Existing library folder protected",
         )
+        with db:
+            db.execute(
+                "INSERT INTO parents VALUES(?,?,?,?,?)",
+                (provider, tid, url, obj["id"], obj["path"]),
+            )
+            db.execute(
+                "INSERT INTO parent_tags VALUES(?,?,?)",
+                (provider, tid, json.dumps(sorted(obj.get("tags", [])))),
+            )
+    if row:
+        title_folder(obj["path"], remote, local)
+    if shared_instance:
+        expected = original_tags(provider, tid, Path(obj["path"]), db)
+        require(sorted(obj.get("tags", [])) == expected, "Tag changed, title protected")
         require(
             not any(s.get("monitored") for s in obj.get("seasons", [])),
             "Season monitored",
@@ -541,10 +576,6 @@ def verify_shared_file(job, db, file):
     )
     obj = parent(job, db)
     remote, local = roots(p)
-    require(
-        re.fullmatch(r"replay-[0-9a-f]{32}", Path(obj["path"]).name),
-        "Protected · unexpected directory",
-    )
     tv = p == "sonarr"
     target = episode(obj, job)["id"] if tv else obj["id"]
     require(proof["target"] == target, "Protected · search target changed")

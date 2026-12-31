@@ -64,18 +64,31 @@ class SharedProviders(TestCase):
                     providers.api(p, "DELETE", "/moviefile/1")
             request.assert_not_called()
 
-    def test_new_tagged_title_and_protection(self):
+    def test_provider_naming_and_protection(self):
         created = {}
 
         def api(p, method, route, body=None, **params):
             if route == "/series/lookup":
-                return [{"tvdbId": 4}]
+                return [
+                    {
+                        "tvdbId": 4,
+                        "path": "/other",
+                        "folderName": "other",
+                        "seasonFolder": False,
+                        "tags": [42],
+                    }
+                ]
             if route == "/series" and method == "GET":
                 return []
-            if route == "/tag":
-                return [{"id": 2, "label": "replay"}]
             if route == "/series" and method == "POST":
-                created.update(body, id=33)
+                self.assertNotIn("path", body)
+                self.assertNotIn("tags", body)
+                self.assertNotIn("folderName", body)
+                self.assertFalse(body["seasonFolder"])
+                self.assertEqual(body["rootFolderPath"], "/remote/tv")
+                created.update(
+                    body, id=33, path="/remote/tv/Example (2026) {tvdb-4}", tags=[2]
+                )
                 return created
             if route == "/series/33":
                 return created
@@ -110,6 +123,49 @@ class SharedProviders(TestCase):
                 self.db.execute("SELECT url FROM parents").fetchone()[0],
                 "http://sonarr:8989",
             )
+
+    def test_native_movie_folder_without_tags(self):
+        job = dict(self.job, provider="radarr")
+        folder = "/remote/movies/Title [2020] {tmdb-4}"
+        obj = dict(id=7, tmdbId=4, path=folder, monitored=False, tags=[])
+        with (
+            patch.object(
+                providers, "roots", return_value=(Path("/remote/movies"), self.folder)
+            ),
+            patch.object(providers, "check_provider"),
+            patch.object(
+                providers, "api", side_effect=[[], [dict(tmdbId=4)], obj, obj]
+            ) as api,
+        ):
+            providers.parent(job, self.db, True)
+            body = api.call_args_list[2].args[3]
+            for key in ("path", "folderName", "tags", "seasonFolder"):
+                self.assertNotIn(key, body)
+            self.assertEqual(providers.parent(job, self.db)["path"], folder)
+            self.assertEqual(api.call_count, 4)
+
+    def test_unsafe_or_preexisting_path_never_adopted(self):
+        (self.folder / "Existing").mkdir()
+        (self.folder / "Linked").symlink_to(self.folder / "Existing")
+        for path in (
+            "/remote/tv",
+            "/remote/tv/../outside",
+            "/remote/other",
+            "/remote/tv/Existing",
+            "/remote/tv/Linked",
+        ):
+            obj = dict(id=7, tvdbId=4, path=path, monitored=False, tags=[])
+            with (
+                self.subTest(path=path),
+                patch.object(
+                    providers, "roots", return_value=(Path("/remote/tv"), self.folder)
+                ),
+                patch.object(providers, "check_provider"),
+                patch.object(providers, "api", side_effect=[[], [dict(tvdbId=4)], obj]),
+                self.assertRaises(providers.Hold),
+            ):
+                providers.parent(self.job, self.db, True)
+            self.assertIsNone(self.db.execute("SELECT * FROM parents").fetchone())
 
     def test_failed_attempt_and_later_retry(self):
         def event(n, kind, key):
