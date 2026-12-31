@@ -61,6 +61,31 @@ class Management(TestCase):
         self.assertEqual(len(m.plan(slots, dict(self.cfg, series="seerr"))), 1)
         self.assertEqual(m.plan([dict(self.slot, path="existing")], self.cfg), [])
 
+    def test_channel_removal_scope(self):
+        with patch.object(providers, "submit", return_value=10):
+            m.run(self.db, self.result, self.cfg, self.now)
+        jid = self.db.execute("SELECT id FROM jobs").fetchone()[0]
+        self.db.execute(
+            "INSERT INTO jobs(label,provider,season,episode,state,last_end) VALUES('series:Unused','sonarr',1,2,'Managed',?)",
+            (self.now,),
+        )
+        self.db.commit()
+        http = signed_in()
+        data = dict(
+            self.cfg,
+            csrf=token(http),
+            channels="b",
+            original_channels="a",
+            clean_removed="1",
+            mapping="{}",
+            series="off",
+            movie="off",
+        )
+        self.assertEqual(http.post("/manage", data=data).status_code, 303)
+        rows = self.db.execute("SELECT job,skip_grace FROM channel_removals")
+        self.assertEqual([tuple(row) for row in rows], [(jid, 1)])
+        self.assertEqual(http.post("/manage", data=data).status_code, 409)
+
     def test_admin(self):
         http = signed_in()
         self.assertEqual(http.get("/manage").status_code, 200)

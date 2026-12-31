@@ -108,7 +108,13 @@ def refresh():
                 )
             with closing(manager.connect()) as db:
                 proposals = manager.run(
-                    db, result, cfg, now, not failures, defer_requests=True
+                    db,
+                    result,
+                    cfg,
+                    now,
+                    not failures,
+                    defer_requests=True,
+                    previous=snapshot,
                 )
             active_hours = cfg["hours"]
             with closing(manager.connect()) as db:

@@ -60,6 +60,11 @@ lookup.oninput=()=>{
 <label>Find a channel<input id="find" type="search" placeholder="Search by channel name or ID"></label>
 <div id="results"></div>
 <label>XMLTV channel IDs, comma separated<input id="channels" name="channels" required value="{{cfg.channels|join(', ')}}"></label>
+<input type="hidden" name="original_channels" value="{{cfg.channels|join(', ')}}">
+<div id="removal-options" class="field-help" hidden>
+<label class="remove-unused"><input type="checkbox" name="clean_removed" value="1" disabled>Clean up unused media</label>
+<small>Skip retention for Replay downloads from the removed channels. Files needed elsewhere and pinned files stay protected. Deletion requires two complete scans at least an hour apart and follows your automatic cleanup setting. {% if cleanup=='false' %}Dry run is on. No files will be deleted.{% endif %}</small>
+</div>
 </div></section>
 <section id="providers" class="setting"><div><h2>Request providers</h2><p>Manage connections in <a href="./providers">Providers</a>. Seerr requests entire seasons. Sonarr targets individual episodes. Replay never deletes Seerr media.</p></div><div>
 <div class="fields">{% for k,opts in options.items() %}<label>{{'TV shows' if k=='series' else 'Movies'}}<select name="{{k}}">{% for opt in opts %}<option value="{{opt}}" {{'disabled' if opt!="off" and not configured(opt)}} {{'selected' if cfg[k]==opt and (opt=='off' or configured(opt))}}>{{opt|capitalize}}</option>{% endfor %}</select></label>{% endfor %}</div>
@@ -87,6 +92,17 @@ lookup.oninput=()=>{
 <form method="post" action="./manage" class="row"><input type="hidden" name="csrf" value="{{session.csrf}}"><label>Clip selection<select name="scope"><option value="">Shared library</option>{% for key in cfg.channels %}<option value="{{key}}">{{key}}</option>{% endfor %}</select></label><button name="filler" value="browse">Choose filler clips</button></form></section>{% endif %}
 <script>
 const search=document.querySelector('#find'),ids=document.querySelector('#channels'),results=document.querySelector('#results');
+const originalChannels={{cfg.channels|tojson}},removal=document.querySelector('#removal-options'),clean=removal.querySelector('input');
+function checkRemoval(){
+ const selected=new Set(ids.value.split(',').map(id=>id.trim()).filter(Boolean));
+ const removed=originalChannels.filter(id=>!selected.has(id));
+ const scope=JSON.stringify(removed);
+ if(removal.dataset.scope!==scope)clean.checked=false;
+ removal.dataset.scope=scope;
+ removal.hidden=clean.disabled=!removed.length;
+}
+ids.addEventListener('input',checkRemoval);
+checkRemoval();
 let catalog;
 search.oninput=async()=>{
  try{
@@ -98,7 +114,7 @@ search.oninput=async()=>{
  const btn=document.createElement('button');btn.type='button';
  const selected=new Set(ids.value.split(',').map(x=>x.trim()).filter(Boolean));
  btn.textContent=(selected.has(id)?'Remove ':'Add ')+name+' · '+id;
- btn.onclick=()=>{if(selected.has(id))selected.delete(id);else selected.add(id);ids.value=[...selected].join(', ');search.oninput()};
+ btn.onclick=()=>{if(selected.has(id))selected.delete(id);else selected.add(id);ids.value=[...selected].join(', ');checkRemoval();search.oninput()};
  results.append(btn,' ');
  }
  if(!results.children.length)results.textContent='No channels found';

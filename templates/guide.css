@@ -1222,3 +1222,16 @@ button[aria-busy="true"]::after {
 .line details[open] {
   min-width: 0;
 }
+
+.admin label.remove-unused {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.admin .remove-unused input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}

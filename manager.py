@@ -58,6 +58,9 @@ def connect():
       identity TEXT,reason TEXT DEFAULT '',candidate INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS searches(job INTEGER PRIMARY KEY,once_only INTEGER NOT NULL,
         target INTEGER,started REAL,ended REAL);
+    CREATE TABLE IF NOT EXISTS job_channels(job INTEGER,channel TEXT,last_end INTEGER,
+        PRIMARY KEY(job,channel));
+    CREATE TABLE IF NOT EXISTS channel_removals(job INTEGER PRIMARY KEY,removed_at INTEGER,skip_grace INTEGER);
     CREATE UNIQUE INDEX IF NOT EXISTS active_key ON jobs(key) WHERE state!='Removed';
     """)
     return db
@@ -124,6 +127,66 @@ def label(s):
         if s["kind"] == "series"
         else f"movie:{s['title']}:{s['year']}"
     )
+
+
+def record_channels(db, schedule):
+    """Remember exact guide identities even when an airing later ages out."""
+    jobs = {
+        (row["label"], row["season"], row["episode"]): row["id"]
+        for row in db.execute(
+            "SELECT id,label,season,episode FROM jobs WHERE provider IN ('sonarr','radarr') AND state IN ('Managed','Pending','Failed')"
+        )
+    }
+    ends = {}
+    for channel, slots in schedule.items():
+        for slot in slots:
+            if slot["kind"] not in ("series", "movie"):
+                continue
+            jid = jobs.get((label(slot), slot["season"], slot["episode"]))
+            if jid:
+                ends[jid, channel] = max(ends.get((jid, channel), 0), slot["end"])
+    db.executemany(
+        """INSERT INTO job_channels VALUES(?,?,?)
+        ON CONFLICT(job,channel) DO UPDATE SET last_end=excluded.last_end""",
+        [(jid, ch, end) for (jid, ch), end in ends.items()],
+    )
+
+
+def save_channels(db, cfg, new, skip_grace, now):
+    """Queue reassessment in the same transaction as the channel selection."""
+    db.execute("BEGIN IMMEDIATE")
+    if settings(db) != cfg:
+        db.rollback()
+        raise ValueError("Settings changed. Reload before saving.")
+    removed = set(cfg["channels"]) - set(new["channels"])
+    if removed:
+        # Covers existing installations and requests made since the last scan.
+        schedule = load(db, "schedule", {})
+        record_channels(
+            db, {ch: slots for ch, slots in schedule.items() if ch in cfg["channels"]}
+        )
+        affected = {}
+        for channel in removed:
+            for jid, end in db.execute(
+                "SELECT job,last_end FROM job_channels WHERE channel=?", (channel,)
+            ):
+                affected[jid] = max(affected.get(jid, 0), end)
+            db.execute("DELETE FROM job_channels WHERE channel=?", (channel,))
+        for jid, end in affected.items():
+            # A later use by a retained station keeps its own retention period.
+            if db.execute(
+                "SELECT 1 FROM job_channels WHERE job=? AND last_end>?", (jid, end)
+            ).fetchone():
+                continue
+            db.execute(
+                """INSERT OR REPLACE INTO channel_removals
+                SELECT id,?,? AND pinned=0 FROM jobs
+                WHERE id=? AND state IN ('Managed','Pending','Failed')""",
+                (now, skip_grace, jid),
+            )
+    db.execute("UPDATE jobs SET candidate=0")
+    save(db, "config", new)
+    return removed
 
 
 def complete(result, cfg, now):
@@ -209,7 +272,8 @@ def sync_seerr(db):
                 break
 
 
-def reconcile(db, slots, cfg, now, healthy, pending_only=False):
+def reconcile(db, slots, cfg, now, healthy, pending_only=False, protected=()):
+    playback_slots = [*slots, *protected]
     for row in db.execute(
         "SELECT * FROM jobs WHERE provider!='seerr' AND state IN ('Pending','Failed','Managed')"
     ).fetchall():
@@ -230,12 +294,39 @@ def reconcile(db, slots, cfg, now, healthy, pending_only=False):
             ]
             uses = [
                 s
-                for s in slots
+                for s in playback_slots
                 if job["path"]
                 and job["path"]
                 in (s.get("path"), (s.get("alternate") or {}).get("path"))
             ]
-            last = max([job["last_end"]] + [s["end"] for s in relevant + uses])
+            last = job["last_end"]
+            skip_grace = False
+            if healthy and not pending_only:
+                removal = db.execute(
+                    "SELECT * FROM channel_removals WHERE job=?", (jid,)
+                ).fetchone()
+                if removal:
+                    # Recalculate only on a complete scan. Preserve the ordinary
+                    # deadline for any remaining channel, even after a shorter scan.
+                    other = (
+                        db.execute(
+                            "SELECT max(last_end) FROM job_channels WHERE job=?", (jid,)
+                        ).fetchone()[0]
+                        or 0
+                    )
+                    last = max(min(last, removal["removed_at"]), other)
+                    skip_grace = bool(
+                        removal["skip_grace"]
+                        and not (
+                            relevant
+                            or uses
+                            or job["pinned"]
+                            or other > removal["removed_at"]
+                        )
+                    )
+                    if not skip_grace:
+                        db.execute("DELETE FROM channel_removals WHERE job=?", (jid,))
+            last = max([last] + [s["end"] for s in relevant + uses])
             update_job(db, jid, last_end=last)
             f = providers.inspect_file(job, db)
             if not f:
@@ -289,7 +380,9 @@ def reconcile(db, slots, cfg, now, healthy, pending_only=False):
                 and not (once and once["once_only"] and approved is None)
             ):
                 reason = "Configuration changed"
-            elif now < last + cfg["grace"] * 3600 or job["state"] in (
+            elif (not skip_grace and now < last + cfg["grace"] * 3600) or job[
+                "state"
+            ] in (
                 "Pending",
                 "Failed",
             ):
@@ -324,7 +417,16 @@ def reconcile(db, slots, cfg, now, healthy, pending_only=False):
                 continue
             update_job(db, jid, state="Review", reason="Verify removal")
             providers.remove_verified_file(job, db, f)
-            update_job(db, jid, state="Removed", reason="Expired", size=0, path=None)
+            db.execute("DELETE FROM channel_removals WHERE job=?", (jid,))
+            db.execute("DELETE FROM job_channels WHERE job=?", (jid,))
+            update_job(
+                db,
+                jid,
+                state="Removed",
+                reason="Channel removed" if skip_grace else "Expired",
+                size=0,
+                path=None,
+            )
         except providers.DownloadFailed as exc:
             update_job(db, jid, state="Failed", reason=str(exc), candidate=0)
         except providers.Hold as exc:
@@ -336,7 +438,7 @@ def reconcile(db, slots, cfg, now, healthy, pending_only=False):
             update_job(db, jid, reason="Check provider", candidate=0)
 
 
-def run(db, result, cfg, now, valid=True, *, defer_requests=False):
+def run(db, result, cfg, now, valid=True, *, defer_requests=False, previous=None):
     slots = [s for ch in result.values() for s in ch["slots"]]
     healthy = valid and complete(result, cfg, now)
     # An unsuccessful scan invalidates any earlier removal confirmation.
@@ -346,7 +448,25 @@ def run(db, result, cfg, now, valid=True, *, defer_requests=False):
     if connections.stale() or settings(db) != cfg:
         return
     sync_seerr(db)
-    reconcile(db, slots, cfg, now, healthy)
+    protected = [
+        s
+        for key, ch in (previous or {}).items()
+        if key in cfg["channels"]
+        for s in ch["slots"]
+        if s["end"] > now
+    ]
+    db.execute("BEGIN IMMEDIATE")
+    if connections.stale() or settings(db) != cfg:
+        db.rollback()
+        return
+    # Capture jobs submitted after the last scan even if their slot has expired.
+    prior = load(db, "schedule", {})
+    record_channels(db, {key: prior[key] for key in cfg["channels"] if key in prior})
+    record_channels(db, {key: ch["slots"] for key, ch in result.items()})
+    db.commit()
+    reconcile(db, slots, cfg, now, healthy, protected=protected)
+    if connections.stale() or settings(db) != cfg:
+        return
     save(
         db,
         "schedule",

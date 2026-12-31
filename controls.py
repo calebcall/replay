@@ -172,6 +172,10 @@ def register(app):
                             409,
                             "This item can no longer be pinned. Reload acquisition history.",
                         )
+                    db.execute(
+                        "UPDATE channel_removals SET skip_grace=0 WHERE job=?",
+                        (request.form["pin"],),
+                    )
                     pinned = db.execute(
                         "SELECT pinned FROM jobs WHERE id=?", (request.form["pin"],)
                     ).fetchone()[0]
@@ -209,9 +213,26 @@ def register(app):
                                     400,
                                     f"Connect {integrations.NAMES[name]} under Providers before choosing it for requests.",
                                 )
-                        db.execute("UPDATE jobs SET candidate=0")
-                        manager.save(db, "config", new)
-                    flash("Settings saved. Guide refresh queued.")
+                        expedite = request.form.get("clean_removed") == "1"
+                        if expedite and request.form.get(
+                            "original_channels"
+                        ) != ", ".join(cfg["channels"]):
+                            abort(
+                                409,
+                                "Channels changed. Reload before removing channels.",
+                            )
+                        try:
+                            removed = manager.save_channels(
+                                db, cfg, new, expedite, int(time.time())
+                            )
+                        except ValueError as exc:
+                            abort(409, str(exc))
+                    if removed and expedite:
+                        flash(
+                            "Channels removed. Unused Replay files will skip retention after guide and ownership checks. Automatic cleanup settings still apply."
+                        )
+                    else:
+                        flash("Settings saved. Guide refresh queued.")
                 wake.set()
                 return redirect(
                     "./requests#history" if "pin" in request.form else "./settings", 303

@@ -2,7 +2,7 @@
 
 import tempfile
 import time
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
@@ -181,6 +181,82 @@ class SharedCleanup(TestCase):
         self.scan(33600)
         self.assertEqual(self.deletes, [("sonarr", "/episodefile/5")])
         self.assertEqual(self.job()["state"], "Removed")
+
+    def remove_channel(self, fast=True):
+        self.cfg.update(channels=["a", "b"], grace=48)
+        manager.save(self.db, "config", self.cfg)
+        manager.save(
+            self.db, "schedule", {"a": [dict(self.slot, end=self.now + 86400)], "b": []}
+        )
+        manager.update_job(self.db, 1, last_end=self.now + 86400)
+        new = dict(self.cfg, channels=["b"])
+        manager.save_channels(self.db, self.cfg, new, fast, self.now + 100)
+        self.cfg = new
+
+    def test_removal_only_rebases_deadline_by_default(self):
+        self.setup_job()
+        self.remove_channel(False)
+        self.scan(150)
+        self.assertEqual(self.job()["last_end"], self.now + 100)
+        self.assertEqual(self.job()["reason"], "Grace period")
+        self.assertFalse(self.deletes)
+
+    def test_removal_bypasses_only_grace(self):
+        self.setup_job()
+        connections.current["AUTO_CLEANUP"] = "verified"
+        self.remove_channel()
+        self.scan(120)
+        self.assertEqual(self.job()["reason"], "Would remove")
+        self.scan(200, healthy=False)
+        self.assertFalse(self.job()["candidate"])
+        self.scan(300)
+        self.scan(3899)
+        self.assertFalse(self.deletes)
+        self.scan(3900)
+        self.assertEqual(self.deletes, [("sonarr", "/episodefile/5")])
+        self.assertEqual(self.job()["reason"], "Channel removed")
+
+    def test_removal_respects_dry_run_and_reuse(self):
+        self.setup_job("radarr")
+        self.remove_channel()
+        self.scan(120)
+        self.scan(3900)
+        self.assertFalse(self.deletes)
+        connections.current["AUTO_CLEANUP"] = "verified"
+        self.scan(4000, [dict(self.slot, end=self.now + 5000)])
+        self.scan(9000)
+        self.assertEqual(self.job()["reason"], "Grace period")
+        self.assertFalse(self.deletes)
+
+    def test_removal_protects_playout_and_pins(self):
+        self.setup_job()
+        connections.current["AUTO_CLEANUP"] = "verified"
+        self.remove_channel()
+        manager.reconcile(
+            self.db,
+            [],
+            self.cfg,
+            self.now + 120,
+            True,
+            protected=[dict(path=str(self.path), end=self.now + 600)],
+        )
+        self.assertEqual(self.job()["reason"], "Scheduled")
+        self.scan(4500)
+        self.assertEqual(self.job()["reason"], "Grace period")
+        self.remove_channel()
+        manager.update_job(self.db, 1, pinned=1)
+        self.scan(5000)
+        self.assertEqual(self.job()["reason"], "Keep forever")
+        self.assertFalse(self.deletes)
+
+    def test_removal_does_not_bypass_shared_ownership(self):
+        self.setup_job(capture=False)
+        self.remove_channel()
+        connections.current["AUTO_CLEANUP"] = "verified"
+        self.scan(120)
+        self.scan(3900)
+        self.assertIn("unverified", self.job()["reason"])
+        self.assertFalse(self.deletes)
 
     def test_movie(self):
         self.setup_job("radarr")

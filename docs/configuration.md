@@ -78,6 +78,10 @@ Replay checks for acquired files each refresh. The budget stops new submissions 
 
 ### Retention
 
+Removing a channel in **Settings** queues a guide refresh. By default, unused downloads keep their normal grace period, with future airings on the removed channel counted only up to removal time.
+
+Select **Clean up unused media** before saving to skip that grace period for downloads linked to the removed channels. Replay still requires two complete scans at least an hour apart and respects dry run, ownership checks, pins and other channels’ schedules. Pending downloads continue and are checked after import. Older files that Replay cannot link to a channel follow normal retention.
+
 Dry run shows **Would remove** with the file path in Requests → Acquisition history. Pin a file with **Keep forever**. The dedicated-only setting never authorizes shared deletion. To include shared Sonarr and Radarr instances, select **On · include verified shared library files**. Check the provider recycle bin before enabling deletion. Replay removes individual episode or movie files through the provider and leaves the title in place.
 
 An airing or scheduled substitute extends retention. Replay checks the grace period, complete channel coverage and two eligible scans at least an hour apart. Changing settings or pinning resets confirmation. File identity, path, size, provider ownership and monitoring must still match. Multi-episode files are protected.
