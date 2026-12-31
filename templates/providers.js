@@ -99,7 +99,7 @@ for (const form of document.querySelectorAll(".setting form")) {
     event.preventDefault();
     const action = event.submitter?.value || "test";
     if (
-      action === "reset" &&
+      action === "remove" &&
       !confirm(
         form.querySelector(".remove-connection p").textContent +
           "\n\nRemove saved connection?",

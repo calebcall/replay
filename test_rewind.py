@@ -1,4 +1,3 @@
-import os
 import tempfile
 import threading
 import time
@@ -11,12 +10,16 @@ from flask import Flask, request
 from werkzeug.serving import make_server
 
 import app
+import connections
 import lineup
 import manager
 
 
 class TestRewind(unittest.TestCase):
     def setUp(self):
+        self.addCleanup(connections.snapshot)
+        self.enterContext(patch.object(connections, "current", {}))
+        connections.snapshot()
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         root = Path(self.tmp.name)
@@ -85,10 +88,10 @@ class TestRewind(unittest.TestCase):
         ).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
-        self.enterContext(patch.multiple(lineup, ROOT=root, DATA=root, CHANNELS={"a"}))
+        self.enterContext(patch.multiple(lineup, ROOT=root, DATA=root))
         self.enterContext(
             patch.dict(
-                os.environ,
+                connections.current,
                 dict(
                     SILO_URL=f"http://127.0.0.1:{server.server_port}",
                     SILO_KEY="test",
@@ -138,7 +141,7 @@ class TestRewind(unittest.TestCase):
             result = {"a": {"slots": [s]}}
             manager.run(db, result, cfg, int(time.time()))
             self.assertFalse(self.posts)
-            os.environ["AUTO_REQUEST"] = "true"
+            connections.current["AUTO_REQUEST"] = "true"
             manager.run(db, result, cfg, int(time.time()))
             manager.run(db, result, cfg, int(time.time()))
         self.assertEqual(

@@ -1,5 +1,3 @@
-import hashlib
-import os
 import tempfile
 from pathlib import Path
 from unittest import TestCase
@@ -7,6 +5,7 @@ from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
 import app
+import connections
 import filler
 import manager
 from test_access import signed_in, token
@@ -14,12 +13,12 @@ from test_access import signed_in, token
 
 class BroadcastTests(TestCase):
     def setUp(self):
+        self.addCleanup(connections.snapshot)
+        self.enterContext(patch.object(connections, "current", {}))
+        connections.snapshot()
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(manager, "DATA", root))
         self.enterContext(patch.object(filler, "DATA", root))
-        self.enterContext(
-            patch.dict(os.environ, ADMIN_SHA256=hashlib.sha256(b"secret").hexdigest())
-        )
         self.db = manager.connect()
         self.addCleanup(self.db.close)
         manager.save(self.db, "config", dict(manager.DEFAULT, channels=["a"]))

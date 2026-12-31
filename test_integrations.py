@@ -1,5 +1,3 @@
-import hashlib
-import os
 import tempfile
 from contextlib import closing
 from pathlib import Path
@@ -15,20 +13,20 @@ from test_access import signed_in, token
 
 class ProviderTests(TestCase):
     def setUp(self):
+        self.addCleanup(connections.snapshot)
+        self.enterContext(patch.object(connections, "current", {}))
+        connections.snapshot()
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(manager, "DATA", root))
         self.enterContext(
             patch.dict(
-                os.environ,
-                ADMIN_SHA256=hashlib.sha256(b"secret").hexdigest(),
+                connections.current,
                 SONARR_URL="http://tv",
                 SONARR_KEY="old-private-key",
                 SONARR_ROOT="/TV",
                 SONARR_SHARED="true",
             )
         )
-        self.addCleanup(connections.snapshot)
-        self.enterContext(patch.object(connections, "current", {}))
         self.client = signed_in("secret")
         self.data = dict(
             provider="sonarr",
@@ -57,7 +55,7 @@ class ProviderTests(TestCase):
     def test_discovery_and_storage(self):
         self.assertNotIn(b"old-private-key", self.client.get("/providers").data)
         self.assertEqual(self.post().json["roots"], ["/TV"])
-        self.assertFalse(connections.current)
+        self.assertEqual(connections.current["SONARR_KEY"], "old-private-key")
         self.assertEqual(self.post(action="save", quality=8).status_code, 400)
         self.assertEqual(
             self.post(action="save", key="new-private-key").status_code, 200
@@ -71,14 +69,12 @@ class ProviderTests(TestCase):
         html = self.client.get("/providers").data
         self.assertNotIn(b"new-private-key", html)
         self.assertIn(b'<details class="remove-connection">', html)
-        self.assertIn(
-            b"Replay will use the Sonarr settings supplied by the deployment.", html
-        )
+        self.assertIn(b"disconnects Sonarr.", html)
         self.assertNotIn(b"Use deployment settings", html)
         self.assertIn(b'value="4">HD</option>', html)
-        self.assertEqual(self.post(action="reset").status_code, 200)
+        self.assertEqual(self.post(action="remove").status_code, 200)
         integrations.restore()
-        self.assertEqual(connections.get("SONARR_KEY"), "old-private-key")
+        self.assertIsNone(connections.get("SONARR_KEY"))
 
     def test_secret_binding(self):
         self.assertEqual(self.post(url="http://another").status_code, 400)
@@ -96,7 +92,7 @@ class ProviderTests(TestCase):
             self.assertEqual(
                 self.post(provider="xmltv", action="save", interval=60).status_code, 400
             )
-        self.assertFalse(connections.current)
+        self.assertEqual(connections.current["SONARR_KEY"], "old-private-key")
 
     def test_options_follow_saved_server_and_survive_outage(self):
         with closing(manager.connect()) as db:
@@ -117,7 +113,7 @@ class ProviderTests(TestCase):
         self.assertIn(b'value="9">Ultra</option>', html)
         self.assertIn(b'value="/Anime"', html)
         self.assertNotIn(b"old-private-key", html)
-        with patch.dict(os.environ, SONARR_URL="http://other"):
+        with patch.dict(connections.current, SONARR_URL="http://other"):
             self.assertNotIn(b"HD &amp; UHD", self.client.get("/providers").data)
         with patch.object(
             integrations,
@@ -130,10 +126,12 @@ class ProviderTests(TestCase):
             self.assertIn(
                 b'value="4">Renamed</option>', self.client.get("/providers").data
             )
-        self.assertFalse(connections.current)
+        self.assertEqual(connections.current["SONARR_KEY"], "old-private-key")
 
-    def test_radarr_save_and_reset_options(self):
-        with patch.dict(os.environ, RADARR_URL="http://films", RADARR_KEY="films-key"):
+    def test_radarr_save_and_remove_options(self):
+        with patch.dict(
+            connections.current, RADARR_URL="http://films", RADARR_KEY="films-key"
+        ):
             result = dict(
                 message="Connected",
                 roots=["/Movies"],
@@ -147,6 +145,26 @@ class ProviderTests(TestCase):
             html = self.client.get("/providers").data
             self.assertEqual(html.count(b'value="4">Cinema</option>'), 1)
             self.assertEqual(
-                self.post(provider="radarr", action="reset").status_code, 200
+                self.post(provider="radarr", action="remove").status_code, 200
             )
             self.assertNotIn(b"Cinema</option>", self.client.get("/providers").data)
+
+    def test_dedicated_requires_own_root(self):
+        self.assertEqual(
+            self.post(action="save", instance="dedicated").status_code, 400
+        )
+        result = dict(
+            message="Connected",
+            roots=["/rewind/TVShows"],
+            profiles=[dict(id=4, name="HD")],
+        )
+        with patch.object(integrations, "discover", return_value=result):
+            self.assertEqual(
+                self.post(
+                    action="save", instance="dedicated", root="/rewind/TVShows"
+                ).status_code,
+                200,
+            )
+        self.assertFalse(providers.is_shared("sonarr"))
+        self.assertEqual(connections.get("SONARR_DEDICATED"), "true")
+        self.assertIn(b'value="dedicated" selected', self.client.get("/providers").data)

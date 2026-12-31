@@ -1,16 +1,15 @@
 """SQLite request journal and fail-closed retention policy."""
 
 import json
-import os
 import sqlite3
 import time
 
 import requests
 
+import connections
 import providers
-from lineup import CHANNELS, DATA
+from lineup import DATA
 
-env = os.environ
 OPTIONS = {
     "series": ["off", "sonarr", "silo", "seerr"],
     "movie": ["off", "radarr", "silo", "seerr"],
@@ -24,15 +23,15 @@ LIMITS = {
     "movie_quality": (1, 10000),
 }
 DEFAULT = {
-    "series": "sonarr" if providers.is_shared("sonarr") else "off",
-    "movie": "radarr" if providers.is_shared("radarr") else "off",
+    "series": "off",
+    "movie": "off",
     "hours": 48,
     "grace": 48,
-    "daily": int(env.get("DAILY_LIMIT", "3")),
+    "daily": 3,
     "budget": 500,
-    "series_quality": int(env.get("SONARR_PROFILE", "1")),
-    "movie_quality": int(env.get("RADARR_PROFILE", "1")),
-    "channels": sorted(CHANNELS),
+    "series_quality": 1,
+    "movie_quality": 1,
+    "channels": [],
     "mapping": {},
 }
 
@@ -263,7 +262,7 @@ def reconcile(db, slots, cfg, now, healthy, pending_only=False):
                 update_job(db, jid, reason=reason, candidate=0)
                 continue
             if (
-                env.get("AUTO_CLEANUP") != "true"
+                connections.get("AUTO_CLEANUP") != "true"
                 or not job["candidate"]
                 or now - job["candidate"] < 3600
             ):
@@ -277,6 +276,7 @@ def reconcile(db, slots, cfg, now, healthy, pending_only=False):
             db.execute("BEGIN IMMEDIATE")
             if (
                 db.execute("SELECT pinned FROM jobs WHERE id=?", (jid,)).fetchone()[0]
+                or connections.stale()
                 or settings(db) != cfg
             ):
                 db.rollback()
@@ -302,7 +302,7 @@ def run(db, result, cfg, now, valid=True):
     if not healthy:
         db.execute("UPDATE jobs SET candidate=0")
         db.commit()
-    if settings(db) != cfg:
+    if connections.stale() or settings(db) != cfg:
         return
     sync_seerr(db)
     reconcile(db, slots, cfg, now, healthy)
@@ -341,7 +341,7 @@ def run(db, result, cfg, now, valid=True):
             "providers": providers.provider_status(cfg),
         },
     )
-    if not valid or not cfg["channels"] or env.get("AUTO_REQUEST") != "true":
+    if not valid or not cfg["channels"] or connections.get("AUTO_REQUEST") != "true":
         return
     submit_proposals(db, cfg, now, proposals)
 
@@ -419,7 +419,7 @@ def submit_proposals(db, cfg, now, proposals):
                 legacy.close()
         if not j["external"] or j["provider"] == "off" or j["last_end"] <= time.time():
             continue
-        if settings(db) != cfg:
+        if connections.stale() or settings(db) != cfg:
             return
         if (
             db.execute(

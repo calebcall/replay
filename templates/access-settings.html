@@ -1,0 +1,51 @@
+<section id="authentication" class="setting">
+<div><h2>Authentication</h2><p>Signed in as {{g.user}} via {{'local account' if local_auth else 'trusted proxy'}}.</p>
+<p>Replay checks the new login before switching. An upstream sign-in page is controlled by your proxy.</p></div>
+<form method="post" action="./authentication">
+<input type="hidden" name="csrf" value="{{session.csrf}}">
+<label>Sign-in method<select name="mode" id="auth-mode">
+<option value="local">Local account</option><option value="proxy" {{'selected' if not local_auth}}>Trusted proxy</option>
+</select></label>
+<div id="proxy-settings">
+<p>Only trust proxies that authenticate administrators and replace incoming identity headers. All admitted users have full access unless restricted below.</p>
+<label>Trusted proxy IPs, networks or DNS names<input name="TRUSTED_PROXIES" value="{{proxy.TRUSTED_PROXIES}}" placeholder="gateway" required></label>
+<label>Username header<input name="PROXY_USER_HEADER" value="{{proxy.PROXY_USER_HEADER or 'X-Forwarded-User'}}" required></label>
+<label>Allowed usernames · optional<input name="PROXY_USERS" value="{{proxy.PROXY_USERS}}"></label>
+<label>Allowed groups · optional<input name="PROXY_GROUPS" value="{{proxy.PROXY_GROUPS}}"></label>
+<small>Separate entries with commas. If both lists are set, the user must match both.</small>
+<div class="fields">
+<label>Group header<input name="PROXY_GROUP_HEADER" value="{{proxy.PROXY_GROUP_HEADER or 'X-Forwarded-Groups'}}" required></label>
+<label>Group separator<input name="PROXY_GROUP_SEPARATOR" value="{{proxy.PROXY_GROUP_SEPARATOR or ','}}" required></label>
+</div></div>
+<div id="local-settings">
+{% if local_auth %}<a href="./account">Change password</a>{% else %}
+<p>{{'Verify your existing local account to switch sign-in methods.' if account_exists else 'Create a local administrator to switch sign-in methods.'}}</p>
+<label>Local username<input name="username" autocomplete="username" maxlength="64" required></label>
+<label>Password<input name="password" type="password" autocomplete="{{'current-password' if account_exists else 'new-password'}}" minlength="12" maxlength="256" required></label>
+{% endif %}</div>
+<p><button id="save-auth">Verify and save sign-in</button></p>
+</form></section>
+<script>
+const authMode=document.getElementById("auth-mode");
+function updateMode(){
+ const local=authMode.value==="local";
+ for(const [id,hidden] of [["proxy-settings",local],["local-settings",!local]]){
+  const section=document.getElementById(id);
+  section.hidden=hidden;
+  section.querySelectorAll('input').forEach(input=>input.required=!hidden&&!["PROXY_USERS","PROXY_GROUPS"].includes(input.name));
+ }
+ document.getElementById("save-auth").hidden=local && {{local_auth|tojson}};
+}
+authMode.onchange=updateMode;
+updateMode();
+</script>
+<section class="setting" id="operation">
+<div><h2>Matching and automation</h2><p>Automatic requests use your chosen providers, approved titles and limits. Cleanup only applies to eligible Replay files on dedicated instances.</p></div>
+<form method="post" action="./operation">
+<input type="hidden" name="csrf" value="{{session.csrf}}">
+<label>Match guide listings against<select name="match"><option value="files">Mounted library files</option><option value="silo" {{'selected' if match=='silo'}}>Silo API</option></select></label>
+<label>Automatic requests<select name="AUTO_REQUEST"><option value="false">Off · manual requests only</option><option value="true" {{'selected' if auto}}>On · submit approved requests</option></select></label>
+<label>Automatic cleanup<select name="AUTO_CLEANUP"><option value="false">Off · dry run</option><option value="true" {{'selected' if cleanup}} {{'disabled' if not dedicated}}>On · delete eligible files</option></select></label>
+{% if not dedicated %}<small>Deletion is blocked on shared libraries.</small>{% endif %}
+<p><button>Save matching and automation</button></p>
+</form></section>

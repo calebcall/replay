@@ -18,6 +18,7 @@ from flask import abort, g, redirect, render_template, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import connections
+import integrations
 import manager
 
 PUBLIC = {"static", "live", "playlist", "guide"}
@@ -27,7 +28,7 @@ logins = {}
 
 
 def mode():
-    return os.getenv("AUTH_MODE", "local")
+    return connections.get("AUTH_MODE", "local")
 
 
 def account():
@@ -36,8 +37,6 @@ def account():
 
 
 def setup_hash():
-    if os.getenv("ADMIN_SHA256"):
-        return os.environ["ADMIN_SHA256"]
     path = manager.DATA / "setup-key"
     if not path.exists():
         with os.fdopen(
@@ -48,7 +47,7 @@ def setup_hash():
 
 
 def items(key):
-    return {v.strip() for v in os.getenv(key, "").split(",") if v.strip()}
+    return {v.strip() for v in connections.get(key, "").split(",") if v.strip()}
 
 
 def proxy_matches(address):
@@ -71,7 +70,7 @@ def proxy_matches(address):
 
 
 def identity_header():
-    return os.getenv("PROXY_USER_HEADER", "X-Forwarded-User")
+    return connections.get("PROXY_USER_HEADER", "X-Forwarded-User")
 
 
 def trusted_user():
@@ -85,9 +84,9 @@ def trusted_user():
         abort(403)
     if groups:
         value = request.headers.get(
-            os.getenv("PROXY_GROUP_HEADER", "X-Forwarded-Groups"), ""
+            connections.get("PROXY_GROUP_HEADER", "X-Forwarded-Groups"), ""
         )
-        separator = os.getenv("PROXY_GROUP_SEPARATOR", ",") or ","
+        separator = connections.get("PROXY_GROUP_SEPARATOR", ",") or ","
         if not groups.intersection(part.strip() for part in value.split(separator)):
             abort(403)
     return name
@@ -167,7 +166,62 @@ def register(app):
             local_auth=mode() == "local",
             identity_header=identity_header(),
             proxy_restricted=bool(items("PROXY_USERS") or items("PROXY_GROUPS")),
+            proxy={k: connections.get(k, "") for k in integrations.AUTH_FIELDS},
         )
+
+    @app.post("/authentication")
+    def configure_login():
+        target = request.form.get("mode")
+        values = {
+            k: request.form.get(k, "").strip()
+            for k in integrations.AUTH_FIELDS
+            if k != "AUTH_MODE"
+        }
+        values["AUTH_MODE"] = target
+        if target not in ("local", "proxy"):
+            abort(400)
+        record = None
+        if target == "proxy":
+            for field in ("PROXY_USER_HEADER", "PROXY_GROUP_HEADER"):
+                if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", values[field]):
+                    abort(400, "Enter valid identity and group header names.")
+            if not values["TRUSTED_PROXIES"] or not values["PROXY_GROUP_SEPARATOR"]:
+                abort(400, "Enter a trusted proxy and group separator.")
+            # Check the actual peer and this administrator's headers before committing.
+            token = connections.view.set(values)
+            try:
+                trusted_user()
+            finally:
+                connections.view.reset(token)
+        elif mode() == "proxy":
+            existing = account()
+            username = request.form.get("username", "").strip()
+            password = request.form.get("password", "")
+            if existing:
+                if (
+                    not check_password_hash(existing["hash"], password)
+                    or existing["name"] != username
+                ):
+                    abort(
+                        403,
+                        "Local credentials failed verification. Proxy login is still enabled.",
+                    )
+            elif 0 < len(username) <= 64 and 12 <= len(password) <= 256:
+                record = {"name": username, "hash": generate_password_hash(password)}
+            else:
+                abort(400, "Enter a username and a password of at least 12 characters.")
+        else:
+            return redirect("./settings#authentication", 303)
+        try:
+            integrations.save("authentication", values, account=record)
+        except ValueError:
+            abort(409, "Reload Settings before changing authentication.")
+        with lock:
+            logins.clear()
+        session.clear()
+        if target == "local":
+            return login(username)
+        return redirect("./settings#authentication", 303)
 
     @app.route("/login", methods=["GET", "POST"])
     def signin():

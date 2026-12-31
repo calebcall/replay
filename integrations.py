@@ -11,10 +11,11 @@ from xml.etree.ElementTree import ParseError
 import requests
 from cryptography.fernet import Fernet
 from defusedxml.common import DefusedXmlException
-from flask import abort, jsonify, render_template, request
+from flask import abort, jsonify, redirect, render_template, request
 
 import connections
 import manager
+import migration
 from lineup import read_feed
 
 NAMES = {
@@ -26,6 +27,16 @@ NAMES = {
 }
 QUALITY = {"sonarr": "series_quality", "radarr": "movie_quality"}
 lock = threading.Lock()
+AUTH_FIELDS = (
+    "AUTH_MODE",
+    "TRUSTED_PROXIES",
+    "PROXY_USER_HEADER",
+    "PROXY_GROUP_HEADER",
+    "PROXY_GROUP_SEPARATOR",
+    "PROXY_GROUPS",
+    "PROXY_USERS",
+)
+OPERATION_FIELDS = ("MATCH_MODE", "AUTO_REQUEST", "AUTO_CLEANUP")
 
 
 def cipher():
@@ -40,20 +51,66 @@ def cipher():
 
 def restore():
     with closing(manager.connect()) as db:
-        data = manager.load(db, "connections", None)
-        connections.current = (
-            json.loads(cipher().decrypt(data.encode())) if data else {}
+        if (
+            manager.load(db, "connections", None)
+            and not (manager.DATA / "connections.key").exists()
+        ):
+            raise RuntimeError("Restore connections.key from the Replay state backup")
+        fields = [field for name in NAMES for field in keys(name)]
+        migration.migrate(
+            db,
+            cipher(),
+            fields
+            + list(AUTH_FIELDS + OPERATION_FIELDS)
+            + ["SONARR_PREVIOUS_URL", "RADARR_PREVIOUS_URL"],
         )
+        data = manager.load(db, "connections", None)
+        if not data:
+            raise RuntimeError("Missing saved Replay configuration")
+        connections.current = json.loads(cipher().decrypt(data.encode()))
         connections.snapshot()
+        settings = manager.settings(db)
+        print(
+            "Replay configuration loaded from SQLite",
+            "auth=" + connections.get("AUTH_MODE", "local"),
+            "match=" + connections.get("MATCH_MODE", "files"),
+            "channels=" + str(len(settings["channels"])),
+            "interval=" + str(manager.load(db, "refresh_seconds", 1800)),
+            "providers="
+            + ",".join(
+                name
+                for name in NAMES
+                if all(connections.get(k) for k in keys(name)[:2])
+            ),
+            "shared="
+            + ",".join(
+                name
+                for name in QUALITY
+                if connections.get(name.upper() + "_SHARED") == "true"
+            ),
+            "profiles="
+            + ",".join(
+                str(settings[key])
+                for name, key in QUALITY.items()
+                if connections.get(name.upper() + "_URL")
+            ),
+            "requests=" + connections.get("AUTO_REQUEST", "false"),
+            "cleanup=" + connections.get("AUTO_CLEANUP", "false"),
+            flush=True,
+        )
 
 
 def keys(name):
+    if name == "authentication":
+        return AUTH_FIELDS
+    if name == "operation":
+        return OPERATION_FIELDS
     prefix = name.upper()
     if name == "xmltv":
         return ["XMLTV"]
     keys = [prefix + "_URL", prefix + "_KEY"]
     if name in QUALITY:
-        keys.extend([prefix + "_ROOT", prefix + "_SHARED"])
+        keys.extend([prefix + "_ROOT", prefix + "_SHARED", prefix + "_DEDICATED"])
     if name == "silo":
         keys.append("PROFILE_ID")
     return keys
@@ -63,6 +120,13 @@ def proposal(name, form):
     fields = keys(name)
     old = connections.get(fields[0], "")
     url = form.get("url", "").strip() or old
+    if name == "xmltv" and url.startswith("/app/config/"):
+        path = Path(url).resolve()
+        if not path.is_relative_to("/app/config") or not path.name.endswith(
+            (".xml", ".xml.gz")
+        ):
+            raise ValueError
+        return {"XMLTV": str(path)}
     parsed = urlsplit(url)
     if (
         parsed.scheme not in ("http", "https")
@@ -88,10 +152,12 @@ def proposal(name, form):
     if name == "silo":
         changes["PROFILE_ID"] = form.get("profile", "").strip()
     if name in QUALITY:
-        if os.getenv(name.upper() + "_DEDICATED") == "true":
+        mode = form.get("instance", "shared")
+        if mode not in ("shared", "dedicated"):
             raise ValueError
         changes[fields[2]] = form.get("root", "").strip()
-        changes[fields[3]] = "true"
+        changes[fields[3]] = "true" if mode == "shared" else "false"
+        changes[fields[4]] = "true" if mode == "dedicated" else "false"
     return changes
 
 
@@ -153,7 +219,7 @@ def remember_options(name, values, result):
     # Discovery can finish after another administrator has saved a different server.
     with lock, closing(manager.connect()) as db:
         for field in keys(name)[:2]:
-            current = connections.current.get(field, os.getenv(field, ""))
+            current = connections.current.get(field, "")
             if values[field] != (
                 current.rstrip("/") if field.endswith("_URL") else current
             ):
@@ -164,27 +230,27 @@ def remember_options(name, values, result):
             manager.save(db, key, options)
 
 
-def save(name, changes, quality=None, interval=None, options=None):
+def save(name, changes, quality=None, interval=None, options=None, *, account=None):
     with lock, closing(manager.connect()) as db:
         db.execute("BEGIN IMMEDIATE")
+        if connections.stale():
+            raise ValueError("Settings changed. Reload before saving.")
         settings = connections.current.copy()
         for k in keys(name):
             settings.pop(k, None)
         settings.update(changes)
         if (
             name == "seerr"
-            and connections.current.get("SEERR_URL", os.getenv("SEERR_URL"))
-            != settings.get("SEERR_URL", os.getenv("SEERR_URL"))
+            and connections.current.get("SEERR_URL") != settings.get("SEERR_URL")
             and db.execute(
                 "SELECT 1 FROM jobs WHERE provider='seerr' AND remote IS NOT NULL AND state NOT IN ('Removed','Available','Request failed','Declined','Blocked','Deleted in Seerr') LIMIT 1"
             ).fetchone()
         ):
             raise ValueError("Tracked titles require migration")
         if name in QUALITY:
-            for k in keys(name)[::2]:
+            for k in (keys(name)[0], keys(name)[2], keys(name)[3]):
                 if (
-                    connections.current.get(k, os.getenv(k))
-                    != settings.get(k, os.getenv(k))
+                    connections.current.get(k) != settings.get(k)
                     and db.execute(
                         "SELECT 1 FROM parents WHERE provider=? LIMIT 1", (name,)
                     ).fetchone()
@@ -196,6 +262,8 @@ def save(name, changes, quality=None, interval=None, options=None):
                 "INSERT OR REPLACE INTO settings VALUES(?,?)", (k, json.dumps(v))
             )
 
+        if account is not None:
+            write("account", account)
         if quality is not None:
             cfg = manager.settings(db)
             cfg[QUALITY[name]] = quality
@@ -204,27 +272,54 @@ def save(name, changes, quality=None, interval=None, options=None):
         if interval is not None:
             write("refresh_seconds", interval)
         write("connections", cipher().encrypt(json.dumps(settings).encode()).decode())
-        db.execute("UPDATE jobs SET candidate=0")
+        if name != "authentication":
+            db.execute("UPDATE jobs SET candidate=0")
         db.commit()
         connections.current = settings
+        connections.snapshot()
 
 
 def register(app, wake):
+    @app.post("/operation")
+    def operation():
+        match = request.form.get("match")
+        if match not in ("files", "silo"):
+            abort(400)
+        if match == "silo" and not (
+            connections.get("SILO_URL") and connections.get("SILO_KEY")
+        ):
+            abort(400, "Connect Silo under Providers before using API matching.")
+        values = {"MATCH_MODE": match}
+        for field in ("AUTO_REQUEST", "AUTO_CLEANUP"):
+            if request.form.get(field) not in ("true", "false"):
+                abort(400)
+            values[field] = request.form[field]
+        if values["AUTO_CLEANUP"] == "true" and not any(
+            connections.get(n.upper() + "_DEDICATED") == "true" for n in QUALITY
+        ):
+            abort(400, "Cleanup requires a dedicated Sonarr or Radarr instance.")
+        try:
+            save("operation", values)
+        except ValueError:
+            abort(409, "Settings changed. Reload before saving.")
+        wake.set()
+        return redirect("./settings?saved=1#operation", 303)
+
     @app.route("/providers", methods=["GET", "POST"])
     def integrations():
         if request.method == "POST":
             name = request.form.get("provider")
             action = request.form.get("action")
-            if name not in NAMES or action not in ("test", "save", "reset"):
+            if name not in NAMES or action not in ("test", "save", "remove"):
                 abort(400)
             try:
                 quality = interval = options = None
-                if action == "reset":
+                if action == "remove":
                     changes = {}
                     if name in QUALITY:
-                        quality = int(os.getenv(name.upper() + "_PROFILE", "1"))
+                        quality = 1
                     if name == "xmltv":
-                        interval = int(os.getenv("REFRESH_SECONDS", "1800"))
+                        interval = 1800
                 else:
                     changes = proposal(name, request.form)
                     result = discover(name, changes)
@@ -237,7 +332,16 @@ def register(app, wake):
                         quality = int(request.form["quality"])
                         root = changes[name.upper() + "_ROOT"]
                         if (
-                            root not in result["roots"]
+                            (
+                                changes[name.upper() + "_DEDICATED"] == "true"
+                                and root
+                                != (
+                                    "/rewind/TVShows"
+                                    if name == "sonarr"
+                                    else "/rewind/Movies"
+                                )
+                            )
+                            or root not in result["roots"]
                             or not Path(root).is_absolute()
                             or root == "/"
                             or ".." in Path(root).parts
@@ -268,9 +372,7 @@ def register(app, wake):
         with closing(manager.connect()) as db:
             cfg = manager.settings(db)
             cached = {name: manager.load(db, "options:" + name, {}) for name in QUALITY}
-            interval = manager.load(
-                db, "refresh_seconds", os.getenv("REFRESH_SECONDS", "1800")
-            )
+            interval = manager.load(db, "refresh_seconds", 1800)
         rows = []
         for name, title in NAMES.items():
             fields = keys(name)
@@ -290,16 +392,12 @@ def register(app, wake):
                     configured=bool(
                         url and (name == "xmltv" or connections.get(fields[1]))
                     ),
-                    overridden=fields[0] in connections.current,
-                    deployed=bool(
-                        os.getenv(fields[0])
-                        and (name == "xmltv" or os.getenv(fields[1]))
-                    ),
+                    saved=bool(url),
                     root=connections.get(name.upper() + "_ROOT", ""),
                     quality=cfg.get(QUALITY.get(name)),
                     profiles=options.get("profiles", {}),
                     roots=options.get("roots", []),
-                    dedicated=os.getenv(name.upper() + "_DEDICATED") == "true",
+                    dedicated=connections.get(name.upper() + "_DEDICATED") == "true",
                 )
             )
         return render_template(

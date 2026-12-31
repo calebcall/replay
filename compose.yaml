@@ -5,12 +5,10 @@ services:
     init: true
     ports:
       - "${BIND:-127.0.0.1}:${PORT:-8787}:8080"
-    env_file:
-      - path: .env
-        required: false
     environment:
       HOST: 0.0.0.0
       HTTP_PORT: "8080"
+      SILO_MEDIA_ROOT: ${SILO_MEDIA_ROOT:-/media}
       BASE_URL: ${BASE_URL:-http://127.0.0.1:8787}
     volumes:
       - state:/app/data

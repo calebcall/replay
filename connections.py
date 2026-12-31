@@ -1,6 +1,5 @@
-"""Immutable per-request and per-refresh views of provider settings."""
+"""Immutable per-request and per-refresh views of encrypted application settings."""
 
-import os
 from contextvars import ContextVar
 
 current = {}
@@ -11,8 +10,10 @@ def snapshot():
     view.set(current)
 
 
+def stale():
+    return view.get() is not None and view.get() is not current
+
+
 def get(key, default=None):
     settings = view.get()
-    return (current if settings is None else settings).get(
-        key, os.environ.get(key, default)
-    )
+    return (current if settings is None else settings).get(key, default)

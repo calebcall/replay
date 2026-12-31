@@ -22,7 +22,7 @@ import integrations
 import manager
 import preferences
 from library import Library, coverage, playback, schedule_alternates
-from lineup import DATA, SOURCE, Silo, env, parse, read_feed
+from lineup import DATA, Silo, env, parse, read_feed
 
 app = Flask(__name__)
 access.register(app)
@@ -106,11 +106,9 @@ def refresh():
     DATA.mkdir(exist_ok=True, parents=True)
     while True:
         connections.snapshot()
-        source = connections.get("XMLTV", SOURCE)
+        source = connections.get("XMLTV", "")
         try:
-            interval = (
-                max(60, int(env.get("REFRESH_SECONDS", "1800"))) if source else 60
-            )
+            interval = 1800 if source else 60
             now = int(time.time())
             if source:
                 with closing(manager.connect()) as db:
@@ -123,12 +121,21 @@ def refresh():
                     for c in feed.findall("channel")
                     if c.get("id")
                 }
-                result = parse(feed, now, set(cfg["channels"]), cfg["hours"])
+                result = (
+                    parse(feed, now, set(cfg["channels"]), cfg["hours"])
+                    if cfg["channels"]
+                    else {}
+                )
                 del feed
+                if not cfg["channels"]:
+                    snapshot, updated, problem = {}, now, ""
+                    controls.wake.wait(interval)
+                    controls.wake.clear()
+                    continue
                 if not result:
                     raise ValueError("No valid upcoming slots")
                 slots = [s for ch in result.values() for s in ch["slots"]]
-                files = env.get("MATCH_MODE") == "files"
+                files = connections.get("MATCH_MODE", "files") == "files"
                 silo = Library(Path("/media"), slots) if files else Silo()
                 if not files:
                     silo.pins.update(
@@ -234,11 +241,12 @@ def home():
             (j["label"], j["season"], j["episode"]): j
             for j in report.get("proposals", [])
         },
-        files=env.get("MATCH_MODE") == "files",
+        files=connections.get("MATCH_MODE", "files") == "files",
         error=problem,
-        demo=not connections.get("XMLTV", SOURCE),
+        needs_channels=bool(connections.get("XMLTV")) and not cfg["channels"],
+        demo=not connections.get("XMLTV", ""),
         base=base,
-        auto=connections.get("XMLTV", SOURCE) and env.get("AUTO_REQUEST") == "true",
+        auto=connections.get("XMLTV", "") and connections.get("AUTO_REQUEST") == "true",
         updated=updated,
         now=now,
     )

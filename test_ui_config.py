@@ -1,0 +1,167 @@
+import json
+import os
+import tempfile
+from contextlib import closing
+from pathlib import Path
+from unittest import TestCase
+from unittest.mock import patch
+
+import access
+import app
+import connections
+import integrations
+import manager
+from test_access import signed_in, token
+
+
+class ConfigTests(TestCase):
+    def setUp(self):
+        self.addCleanup(connections.snapshot)
+        self.enterContext(patch.object(connections, "current", {}))
+        connections.snapshot()
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(manager, "DATA", self.root))
+        self.enterContext(patch.dict(os.environ, {}, clear=True))
+
+    def test_upgrade(self):
+        os.environ.update(
+            SONARR_URL="http://old",
+            SONARR_KEY="old-key",
+            SONARR_PROFILE="4",
+            SONARR_SHARED="true",
+            RADARR_PROFILE="7",
+            SEERR_URL="http://requests",
+            SEERR_KEY="secret-value",
+            AUTH_MODE="proxy",
+            TRUSTED_PROXIES="127.0.0.1",
+            PROXY_USER_HEADER="Remote-User",
+            XMLTV="http://guide",
+            CHANNELS="old",
+            MATCH_MODE="files",
+            AUTO_REQUEST="false",
+            AUTO_CLEANUP="false",
+            ADMIN_SHA256="retired",
+            REFRESH_SECONDS="21600",
+        )
+        with closing(manager.connect()) as db:
+            manager.save(db, "config", dict(series_quality=8, channels=["saved"]))
+            manager.save(
+                db,
+                "connections",
+                integrations.cipher()
+                .encrypt(
+                    json.dumps(
+                        dict(SONARR_URL="http://saved", SONARR_KEY="saved-key")
+                    ).encode()
+                )
+                .decode(),
+            )
+        integrations.restore()
+        expected = connections.current.copy()
+        self.assertTrue((self.root / "before-ui.sqlite").is_file())
+        self.assertNotIn("ADMIN_SHA256", expected)
+        self.assertEqual(expected["SONARR_KEY"], "saved-key")
+        self.assertEqual(expected["SEERR_KEY"], "secret-value")
+        self.assertEqual(expected["SONARR_URL"], "http://saved")
+        os.environ.clear()
+        integrations.restore()
+        self.assertEqual(connections.current, expected)
+        with closing(manager.connect()) as db:
+            cfg = manager.settings(db)
+            self.assertEqual(cfg["channels"], ["saved"])
+            self.assertEqual(cfg["series_quality"], 8)
+            self.assertEqual(cfg["movie_quality"], 7)
+            self.assertEqual(manager.load(db, "refresh_seconds", 0), 21600)
+            self.assertNotIn("secret-value", manager.load(db, "connections", ""))
+        client = app.app.test_client()
+        self.assertEqual(client.get("/settings").status_code, 403)
+        self.assertEqual(
+            client.get("/settings", headers={"Remote-User": "user"}).status_code, 200
+        )
+        os.environ.update(AUTH_MODE="local", AUTO_REQUEST="true", SONARR_KEY="stale")
+        integrations.restore()
+        self.assertEqual(connections.current, expected)
+
+    def test_clean_install_ignores_old_environment(self):
+        os.environ.update(
+            AUTO_REQUEST="true",
+            AUTH_MODE="proxy",
+            SONARR_KEY="unused",
+            CHANNELS="all",
+            SONARR_PROFILE="4",
+        )
+        integrations.restore()
+        self.assertEqual(access.mode(), "local")
+        self.assertFalse(connections.get("SONARR_KEY"))
+        self.assertFalse(connections.get("AUTO_REQUEST"))
+        with closing(manager.connect()) as db:
+            self.assertFalse(manager.settings(db)["channels"])
+
+    def test_verified_switch(self):
+        integrations.restore()
+        client = signed_in("start")
+        form = dict(
+            csrf=token(client),
+            mode="proxy",
+            TRUSTED_PROXIES="127.0.0.1",
+            PROXY_USER_HEADER="Remote-User",
+            PROXY_GROUP_HEADER="Remote-Groups",
+            PROXY_GROUP_SEPARATOR="|",
+            PROXY_GROUPS="admins",
+        )
+        headers = {"Remote-User": "person", "Remote-Groups": "staff|admins"}
+        self.assertEqual(client.post("/authentication", data=form).status_code, 403)
+        self.assertEqual(client.get("/settings").status_code, 200)
+        self.assertEqual(
+            client.post("/authentication", data=form, headers=headers).status_code, 303
+        )
+        integrations.restore()
+        self.assertEqual(client.get("/settings").status_code, 403)
+        self.assertEqual(client.get("/settings", headers=headers).status_code, 200)
+        form.update(mode="local", csrf=token(client), username="admin", password="no")
+        self.assertEqual(
+            client.post("/authentication", data=form, headers=headers).status_code, 403
+        )
+        self.assertEqual(access.mode(), "proxy")
+        form.update(password="test password 123")
+        self.assertEqual(
+            client.post("/authentication", data=form, headers=headers).status_code, 303
+        )
+        integrations.restore()
+        self.assertEqual(client.get("/settings").status_code, 200)
+        self.assertEqual(
+            app.app.test_client().get("/settings", headers=headers).status_code, 303
+        )
+
+    def test_operation_and_setup(self):
+        integrations.restore()
+        c = app.app.test_client()
+        c.get("/login")
+        code = (self.root / "setup-key").read_text()
+        self.assertEqual(
+            c.post(
+                "/login",
+                data=dict(
+                    csrf=token(c),
+                    username="admin",
+                    password="long password",
+                    setup_key=code,
+                ),
+            ).status_code,
+            303,
+        )
+        self.assertFalse((self.root / "setup-key").exists())
+        form = dict(
+            csrf=token(c), match="files", AUTO_REQUEST="false", AUTO_CLEANUP="true"
+        )
+        self.assertEqual(c.post("/operation", data=form).status_code, 400)
+        form.update(AUTO_CLEANUP="false", AUTO_REQUEST="true", match="silo")
+        self.assertEqual(c.post("/operation", data=form).status_code, 400)
+        form.update(match="files")
+        self.assertEqual(c.post("/operation", data=form).status_code, 303)
+        integrations.restore()
+        self.assertEqual(connections.get("AUTO_REQUEST"), "true")
+        self.assertEqual(connections.get("AUTO_CLEANUP"), "false")
+        form.update(AUTO_REQUEST="false")
+        self.assertEqual(c.post("/operation", data=form).status_code, 303)
+        self.assertEqual(connections.get("AUTO_REQUEST"), "false")

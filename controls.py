@@ -1,11 +1,12 @@
 import json
-import os
 import threading
 from contextlib import closing
 
 import requests
 from flask import abort, redirect, render_template, request
 
+import access
+import connections
 import filler
 import manager
 import providers
@@ -139,7 +140,15 @@ def register(app):
                 jobs=jobs,
                 saved=request.args.get("saved"),
                 admin=True,
+                account_exists=bool(access.account())
+                if request.path == "/settings"
+                else False,
+                match=connections.get("MATCH_MODE", "files"),
+                dedicated=any(
+                    connections.get(p + "_DEDICATED") == "true"
+                    for p in ("SONARR", "RADARR")
+                ),
                 used=sum(j["size"] for j in jobs),
-                auto=os.getenv("AUTO_REQUEST") == "true",
-                cleanup=os.getenv("AUTO_CLEANUP") == "true",
+                auto=connections.get("AUTO_REQUEST") == "true",
+                cleanup=connections.get("AUTO_CLEANUP") == "true",
             )

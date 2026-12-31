@@ -50,10 +50,7 @@ lookup.oninput=()=>{
 <form action="./preferences" method="post" class="palette"><input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="field" value="accent">
 {% for name,color in accents.items() %}<button name="value" value="{{name}}" aria-label="{{name}}" title="{{name}}" aria-pressed="{{'true' if color==accent else 'false'}}" style="background:{{color}}">{{'✓' if color==accent else ''}}</button>{% endfor %}
 </form></section>
-<section class="setting"><div><h2>Authentication</h2><p>Signed in as {{g.user}}</p></div><div>
-{% if local_auth %}<b>Local account</b><p>For single sign-on, configure your reverse proxy to authenticate users and replace the identity header. Set AUTH_MODE=proxy, TRUSTED_PROXIES and PROXY_USER_HEADER in your deployment, then restart Replay.</p>
-{% else %}<b>Trusted proxy</b><p>Identity header · {{identity_header}}</p><p>{{'Replay applies additional restrictions.' if proxy_restricted else 'Your proxy controls administrator access.'}}</p>{% endif %}
-</div></section>
+{% include 'access-settings.html' %}
 <form method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}">
 <section id="channels-section" class="setting"><div><h2>Guide channels</h2><p>Search the XMLTV feed to add or remove stations.</p></div><div>
 <label>Find a channel<input id="find" type="search" placeholder="Search by channel name or ID"></label>
@@ -64,7 +61,7 @@ lookup.oninput=()=>{
 <div class="fields">{% for k,opts in options.items() %}<label>{{'TV shows' if k=='series' else 'Movies'}}<select name="{{k}}">{% for opt in opts %}<option value="{{opt}}" {{'selected' if cfg[k]==opt}}>{{opt|capitalize}}</option>{% endfor %}</select></label>{% endfor %}</div>
 {% for provider,status in report.get('providers',{}).items() %}<div class="line"><b>{{provider|capitalize}}</b><small>{{status}}</small></div>{% endfor %}
 </div></section>
-<section class="setting"><div><h2>Request limits</h2><p>Deployment switches control automatic requests and cleanup.</p></div><div>
+<section class="setting"><div><h2>Request limits</h2></div><div>
 <div class="fields">{% for k,title in [('hours','Lookahead · hours'),('grace','Retention · hours'),('daily','Requests per UTC day'),('budget','Storage limit · GB')] %}<label>{{title}}<input name="{{k}}" type="number" required min="{{limits[k][0]}}" max="{{limits[k][1]}}" value="{{cfg[k]}}"></label>{% endfor %}</div>
 </div></section>
 <section class="setting"><div><h2>Approved titles</h2><p>Sonarr targets episodes using TVDB IDs. Seerr and Silo request seasons using TMDB IDs. Movies use TMDB. Only mapped titles can submit.</p>

@@ -1,5 +1,3 @@
-import hashlib
-import os
 import tempfile
 from pathlib import Path
 from unittest import TestCase
@@ -7,6 +5,7 @@ from unittest.mock import patch
 
 import access
 import app
+import connections
 import manager
 
 
@@ -16,6 +15,7 @@ def token(client):
 
 
 def signed_in(key):
+    (manager.DATA / "setup-key").write_text(key)
     client = app.app.test_client()
     client.get("/login")
     response = client.post(
@@ -33,6 +33,9 @@ def signed_in(key):
 
 class AccessTests(TestCase):
     def setUp(self):
+        self.addCleanup(connections.snapshot)
+        self.enterContext(patch.object(connections, "current", {}))
+        connections.snapshot()
         self.enterContext(
             patch.object(
                 manager, "DATA", Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -40,9 +43,8 @@ class AccessTests(TestCase):
         )
         self.enterContext(
             patch.dict(
-                os.environ,
+                connections.current,
                 AUTH_MODE="local",
-                ADMIN_SHA256=hashlib.sha256(b"secret").hexdigest(),
             )
         )
         self.client = app.app.test_client()
@@ -95,7 +97,7 @@ class AccessTests(TestCase):
 
     def test_proxy(self):
         with patch.dict(
-            os.environ,
+            connections.current,
             AUTH_MODE="proxy",
             TRUSTED_PROXIES="127.0.0.1",
             PROXY_USERS="owner",
@@ -120,7 +122,7 @@ class AccessTests(TestCase):
     def test_proxy_delegation_and_optional_groups(self):
         with (
             patch.dict(
-                os.environ,
+                connections.current,
                 AUTH_MODE="proxy",
                 TRUSTED_PROXIES="gateway",
                 PROXY_USER_HEADER="Remote-User",
@@ -136,7 +138,7 @@ class AccessTests(TestCase):
             self.assertEqual(
                 self.client.get("/settings", headers=headers).status_code, 200
             )
-            os.environ.update(
+            connections.current.update(
                 PROXY_GROUPS="admins",
                 PROXY_GROUP_HEADER="Remote-Groups",
                 PROXY_GROUP_SEPARATOR="|",
@@ -148,14 +150,14 @@ class AccessTests(TestCase):
             self.assertEqual(
                 self.client.get("/settings", headers=headers).status_code, 200
             )
-            os.environ["TRUSTED_PROXIES"] = ""
+            connections.current["TRUSTED_PROXIES"] = ""
             self.assertEqual(
                 self.client.get("/settings", headers=headers).status_code, 403
             )
 
     def test_preferences_follow_identity(self):
         with patch.dict(
-            os.environ,
+            connections.current,
             AUTH_MODE="proxy",
             TRUSTED_PROXIES="127.0.0.1",
             PROXY_USER_HEADER="Remote-User",

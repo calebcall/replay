@@ -1,7 +1,5 @@
 """Exercise Replay against a local HTTP double. Never submit to a live server."""
 
-import hashlib
-import os
 import tempfile
 import threading
 import time
@@ -13,6 +11,7 @@ from flask import Flask, request
 from werkzeug.serving import make_server
 
 import app
+import connections
 import manager
 import providers
 from test_access import signed_in, token
@@ -20,6 +19,9 @@ from test_access import signed_in, token
 
 class SeerrTests(TestCase):
     def setUp(self):
+        self.addCleanup(connections.snapshot)
+        self.enterContext(patch.object(connections, "current", {}))
+        connections.snapshot()
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(manager, "DATA", root))
         server = Flask("seerr-test")
@@ -74,11 +76,10 @@ class SeerrTests(TestCase):
         threading.Thread(target=http.serve_forever, daemon=True).start()
         self.enterContext(
             patch.dict(
-                os.environ,
+                connections.current,
                 SEERR_URL=f"http://127.0.0.1:{http.server_port}",
                 SEERR_KEY="test-key",
                 AUTO_REQUEST="false",
-                ADMIN_SHA256=hashlib.sha256(b"secret").hexdigest(),
             )
         )
         self.db = manager.connect()
@@ -107,8 +108,8 @@ class SeerrTests(TestCase):
         proposal = manager.plan([self.slot], self.cfg)[0]
         with (
             patch.object(app, "snapshot", lineup),
-            patch.object(app, "SOURCE", "test"),
-            patch.dict(os.environ, MATCH_MODE="files"),
+            patch.dict(connections.current, XMLTV="test"),
+            patch.dict(connections.current, MATCH_MODE="files"),
         ):
             self.assertIn(b'data-provider="seerr"', self.client.get("/").data)
         return self.client.post(

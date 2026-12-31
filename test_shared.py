@@ -1,22 +1,25 @@
-import os
 import tempfile
 from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
 
+import connections
 import manager
 import providers
 
 
 class SharedProviders(TestCase):
     def setUp(self):
+        self.addCleanup(connections.snapshot)
+        self.enterContext(patch.object(connections, "current", {}))
+        connections.snapshot()
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.folder = Path(temp.name)
         self.enterContext(patch.object(manager, "DATA", self.folder))
         self.enterContext(
             patch.dict(
-                os.environ,
+                connections.current,
                 {
                     "SONARR_SHARED": "true",
                     "RADARR_SHARED": "true",
@@ -51,7 +54,8 @@ class SharedProviders(TestCase):
     def test_delete_always_blocked(self):
         with (
             patch.dict(
-                os.environ, {"AUTO_CLEANUP": "true", "SONARR_DEDICATED": "true"}
+                connections.current,
+                {"AUTO_CLEANUP": "true", "SONARR_DEDICATED": "true"},
             ),
             patch.object(providers.requests, "request") as request,
         ):
@@ -89,10 +93,10 @@ class SharedProviders(TestCase):
             self.assertFalse(obj["monitored"])
             self.assertEqual(obj["qualityProfileId"], 2)
             self.assertEqual(Path(obj["path"]).parent, Path("/remote/tv"))
-            os.environ["SONARR_URL"] = "http://sonarr:8989"
+            connections.current["SONARR_URL"] = "http://sonarr:8989"
             with self.assertRaisesRegex(providers.Hold, "Instance changed"):
                 providers.parent(self.job, self.db)
-            os.environ["SONARR_PREVIOUS_URL"] = "https://tv.test"
+            connections.current["SONARR_PREVIOUS_URL"] = "https://tv.test"
             created["tags"] = []
             with self.assertRaisesRegex(providers.Hold, "Tag changed"):
                 providers.parent(self.job, self.db)

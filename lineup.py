@@ -15,8 +15,7 @@ import connections
 env = os.environ
 DATA = Path(env.get("DATA_DIR", "data"))
 ROOT = Path(env.get("MEDIA_ROOT", "/media"))
-SOURCE = connections.get("XMLTV", "")
-CHANNELS = set(filter(None, map(str.strip, env.get("CHANNELS", "").split(","))))
+
 LIMIT = 128 * 1024**2
 
 

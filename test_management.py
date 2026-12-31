@@ -1,5 +1,3 @@
-import hashlib
-import os
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +5,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import app
+import connections
 import manager as m
 import providers
 from test_access import signed_in, token
@@ -14,17 +13,19 @@ from test_access import signed_in, token
 
 class Management(TestCase):
     def setUp(self):
+        self.addCleanup(connections.snapshot)
+        self.enterContext(patch.object(connections, "current", {}))
+        connections.snapshot()
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.enterContext(patch.object(m, "DATA", self.root))
         self.enterContext(
             patch.dict(
-                os.environ,
+                connections.current,
                 {
                     "AUTO_REQUEST": "true",
                     "AUTO_CLEANUP": "false",
-                    "ADMIN_SHA256": hashlib.sha256(b"test").hexdigest(),
                 },
             )
         )
@@ -108,7 +109,7 @@ class Management(TestCase):
 
     def test_existing_title(self):
         with (
-            patch.dict(os.environ, {"SONARR_DEDICATED": "true"}),
+            patch.dict(connections.current, {"SONARR_DEDICATED": "true"}),
             patch.object(providers, "api", return_value=[{"id": 1}]) as api,
         ):
             with self.assertRaises(providers.Hold):
@@ -138,7 +139,7 @@ class Management(TestCase):
 
     def test_no_writes_by_default(self):
         with (
-            patch.dict(os.environ, {"AUTO_REQUEST": "false"}),
+            patch.dict(connections.current, {"AUTO_REQUEST": "false"}),
             patch.object(providers, "submit") as send,
         ):
             m.run(self.db, self.result, self.cfg, self.now)
@@ -170,7 +171,7 @@ class Management(TestCase):
             self.assertEqual(
                 self.db.execute("SELECT reason FROM jobs").fetchone()[0], "Would remove"
             )
-            os.environ["AUTO_CLEANUP"] = "true"
+            connections.current["AUTO_CLEANUP"] = "true"
             advance(5, False)
             advance(7)
             m.update_job(self.db, 1, pinned=1)
@@ -237,7 +238,7 @@ class Management(TestCase):
         cfg = dict(self.cfg, mapping={})
         m.save(self.db, "config", cfg)
         with (
-            patch.dict(os.environ, {"AUTO_REQUEST": "false"}),
+            patch.dict(connections.current, {"AUTO_REQUEST": "false"}),
             patch.object(providers, "submit", return_value=37) as submit,
             patch.object(
                 providers, "api", return_value=[{"tvdbId": 3, "title": "Example"}]
@@ -276,7 +277,7 @@ class Management(TestCase):
     def test_movie_request_matches_year_and_id(self):
         slot = dict(self.slot, kind="movie", year=2001, season=0, episode=0)
         with (
-            patch.dict(os.environ, {"AUTO_REQUEST": "false"}),
+            patch.dict(connections.current, {"AUTO_REQUEST": "false"}),
             patch.object(providers, "submit", return_value=91) as send,
             patch.object(providers, "api") as lookup,
         ):
