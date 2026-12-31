@@ -22,16 +22,43 @@ You need Docker with Compose v2, an XMLTV URL or file, and a folder containing b
 
 Replay mounts this folder read-only. Container user `10001` needs permission to read the files and traverse the directories.
 
-### 2. Configure Docker
+### 2. Choose an installation method
 
-Clone this repository or download and extract its ZIP. Open a terminal in the folder containing `compose.yaml` and run the following once.
+**Option A · Docker Hub**
 
-```sh
-cp .env.example .env
-chmod 600 .env
+Use the prebuilt [calebcall/replay](https://hub.docker.com/r/calebcall/replay) image without cloning the repository. Create a folder for Replay, open a terminal there and save the following as `compose.yaml`.
+
+```yaml
+services:
+  replay:
+    image: calebcall/replay:stable
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${BIND:-127.0.0.1}:${PORT:-8787}:8080"
+    environment:
+      HOST: 0.0.0.0
+      HTTP_PORT: "8080"
+      SILO_MEDIA_ROOT: ${SILO_MEDIA_ROOT:-/media}
+      BASE_URL: ${BASE_URL:-http://127.0.0.1:8787}
+    volumes:
+      - state:/app/data
+      - ${TEMP_MEDIA_DIR:-./empty}:/replay:ro
+      - ./config:/app/config:ro
+      - ${MEDIA_DIR:-./empty}:/media:ro
+volumes:
+  state:
 ```
 
-Edit `.env`. Replace the example address with the Docker host’s LAN address and set the path to your media folder.
+Use `stable` for the latest tested release or replace it with a full commit SHA to pin a build.
+
+**Option B · Build from source**
+
+Clone this repository or download and extract its ZIP. Open a terminal in the folder containing the included `compose.yaml` and copy `.env.example` to `.env`.
+
+### 3. Configure and start Replay
+
+For either method, create or edit `.env` beside `compose.yaml`. Replace the example address with the Docker host’s LAN address and set the path to your media folder.
 
 ```dotenv
 BIND=192.168.1.20
@@ -40,23 +67,26 @@ BASE_URL=http://192.168.1.20:8787
 MEDIA_DIR=/srv/media
 ```
 
+On Linux or macOS, run `chmod 600 .env` to restrict access to the file.
+
 Silo must be able to reach `BASE_URL`. Inside a separate container, `127.0.0.1` points to that container. Leave the other settings unchanged for file matching.
 
 > [!IMPORTANT]
 > Keep Replay on a trusted network. Restrict access to yourself during setup. The first person to register becomes the administrator. The playlist, guide and streams are accessible without signing in and cannot enforce Silo profile restrictions.
 
-### 3. Start Replay
+Run the command for your installation method from the folder containing `compose.yaml`.
 
-```sh
-docker compose up -d --build
-```
+| Method | Start Replay | Update Replay |
+| --- | --- | --- |
+| Docker Hub | `docker compose up -d` | `docker compose pull && docker compose up -d` |
+| Source | `docker compose up -d --build` | Update the source files, then run `docker compose up -d --build` again. |
 
 Open your `BASE_URL` in a browser and create an administrator account with a password of at least 12 characters. An empty guide is expected.
 
 ### 4. Connect your programme guide
 
 1. Open **Providers → XMLTV**.
-2. Enter your guide provider’s HTTP or HTTPS URL. For a local file, place it in the repository’s `config/` folder and enter `/app/config/guide.xml` or `/app/config/guide.xml.gz`.
+2. Enter your guide provider’s HTTP or HTTPS URL. For a local file, place it in the `config/` folder beside `compose.yaml` and enter `/app/config/guide.xml` or `/app/config/guide.xml.gz`.
 3. Select **Test connection**, then **Save**. The default refresh interval is 1,800 seconds (30 minutes).
 
 ![XMLTV connection form with the guide location and refresh interval](docs/images/xmltv.png)
@@ -100,4 +130,4 @@ Automatic requests start off. **Zero means no daily limit.** Set a positive cap 
 | Silo cannot open a stream | Check that Silo can reach the address in the playlist. After changing `.env`, run `docker compose up -d` again. |
 | New files appear in Replay but not in Silo | Check Silo’s library scan history. For network storage, consider [Silo’s Sonarr and Radarr webhooks](docs/configuration.md#notify-silo-about-imports). |
 
-Run `docker compose logs --tail=100 replay` for diagnostics. To update, pull the latest source and run `docker compose up -d --build`. To stop, run `docker compose down`. Back up the `state` volume and keep it when upgrading. It contains your settings, credentials and request history.
+Run `docker compose logs --tail=100 replay` for diagnostics. To stop, run `docker compose down`. Back up the `state` volume and keep it when upgrading. It contains your settings, credentials and request history.
