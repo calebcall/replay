@@ -1,0 +1,70 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Providers · Replay</title>
+<style>{% include 'guide.css' %}
+.actions{display:flex;gap:9px;flex-wrap:wrap}
+.actions button[value=save]{background:var(--ink);color:var(--panel)}
+output{display:block;margin-top:12px;font-size:13px;overflow-wrap:anywhere}
+output[data-state=success]{color:#91dec5}
+output[data-state=error]{color:#ff9797}
+button:disabled{cursor:wait;opacity:.6}
+</style><body>{% include 'nav.html' %}
+<main class="admin">
+<div class="heading"><div><h1>Providers</h1><p>Connect your services here. Choose where requests go in <a href="./settings#providers">Settings</a>.</p></div></div>
+{% for row in rows %}
+<section class="setting" id="{{row.id}}">
+<div><h2>{{row.title}}</h2>
+<p>{{'Saved in Replay' if row.overridden else 'From deployment' if row.configured else 'Not configured'}}</p>
+{% if row.quality %}<p>Test the connection to load root folders and quality profiles. Use the root that maps to Replay’s {{'TVShows' if row.id=='sonarr' else 'Movies'}} mount.</p>{% endif %}
+</div>
+{% if row.dedicated %}<p>Dedicated instances are managed in the deployment.</p>{% else %}
+<form method="post" autocomplete="off">
+<input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="provider" value="{{row.id}}">
+{% if row.id=='xmltv' %}
+<label>Guide URL<input type="password" name="url" autocomplete="new-password" placeholder="{{'Leave blank to keep the current URL' if row.configured else 'https://'}}"></label>
+<label>Refresh interval in seconds<input name="interval" type="number" min="60" max="86400" required value="{{interval}}"></label>
+{% else %}
+<label>Server URL<input type="url" name="url" value="{{row.url}}" placeholder="https://" required></label>
+<label>API key<input type="password" name="key" autocomplete="new-password" placeholder="{{'Leave blank to keep the current key' if row.configured else 'Enter an API key'}}"></label>
+{% if row.id=='silo' %}<label>Profile ID · required for account keys<input name="profile" value="{{profile}}"></label>{% endif %}
+{% if row.quality %}
+<div class="fields"><label>Root folder<select name="root"><option value="{{row.root}}">{{row.root or 'Test connection first'}}</option></select></label>
+<label>Quality profile<select name="quality"><option value="{{row.quality}}">Profile {{row.quality}}</option></select></label></div>
+{% endif %}{% endif %}
+<div class="actions"><button value="test">Test connection</button><button value="save">Save</button>
+{% if row.overridden %}<button value="reset" formnovalidate>Use deployment settings</button>{% endif %}</div>
+<output role="status"></output></form>{% endif %}</section>
+{% endfor %}</main>
+<script>
+for(const form of document.querySelectorAll(".setting form")){
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const action=event.submitter?.value||"test";
+  if(action==="reset"&&!confirm("Remove the saved override and restore deployment settings?"))return;
+  const data=new FormData(form),status=form.querySelector("output");
+  data.set("action",action);
+  status.dataset.state="busy";
+  status.textContent=action==="test"?"Testing connection…":"Saving…";
+  const buttons=form.querySelectorAll("button");
+  buttons.forEach(b=>b.disabled=true);
+  try{
+   const response=await fetch("./providers",{method:"POST",body:data});
+   if(response.status===403){location.reload();return}
+   const result=await response.json();
+   status.dataset.state=response.ok?"success":"error";
+   status.textContent=result.message;
+   if(!response.ok)return;
+   if(action!=="test"){location.replace("./providers?saved="+data.get("provider")+"#"+data.get("provider"));return}
+   if(result.roots){
+    for(const [key,opts] of [["root",result.roots.map(r=>[r,r])],["quality",result.profiles.map(p=>[p.name,String(p.id)])]]){
+     const select=form.elements[key],old=select.value;
+     select.replaceChildren(new Option("Select…",""),...opts.map(([label,value])=>new Option(label,value)));
+     select.value=opts.some(o=>o[1]===old)?old:"";
+    }
+   }
+  }catch{status.textContent="Could not reach Replay. Reload and try again.";status.dataset.state="error"}
+  finally{buttons.forEach(b=>b.disabled=false)}
+ };
+ const output=form.querySelector("output");
+ if(new URLSearchParams(location.search).get("saved")===form.elements.provider.value){output.textContent="Saved. Refreshing the guide.";output.dataset.state="success"}
+}
+</script></body></html>

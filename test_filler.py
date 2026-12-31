@@ -9,6 +9,7 @@ from xml.etree import ElementTree as ET
 import app
 import filler
 import manager
+from test_access import signed_in, token
 
 
 class BroadcastTests(TestCase):
@@ -22,7 +23,7 @@ class BroadcastTests(TestCase):
         self.db = manager.connect()
         self.addCleanup(self.db.close)
         manager.save(self.db, "config", dict(manager.DEFAULT, channels=["a"]))
-        self.http = app.app.test_client()
+        self.http = signed_in("secret")
         self.root = root / "filler"
         self.root.mkdir()
         (self.root / "clip.mp4").write_bytes(b"test")
@@ -62,13 +63,15 @@ class BroadcastTests(TestCase):
             self.http.post("/manage", data=dict(filler="browse")).status_code, 403
         )
         (self.root / "escape.mp4").symlink_to(self.root.parent / "rewind.db")
-        page = self.http.post("/manage", data=dict(filler="browse", password="secret"))
+        page = self.http.post(
+            "/manage", data=dict(filler="browse", csrf=token(self.http))
+        )
         self.assertIn(b"clip.mp4", page.data)
         self.assertNotIn(b"escape.mp4", page.data)
         for ref, code in [("Filler/../rewind.db", 400), ("Filler/clip.mp4", 303)]:
             self.assertEqual(
                 self.http.post(
-                    "/manage", data=dict(password="secret", filler="save", clip=ref)
+                    "/manage", data=dict(csrf=token(self.http), filler="save", clip=ref)
                 ).status_code,
                 code,
             )
@@ -76,7 +79,7 @@ class BroadcastTests(TestCase):
             self.http.post(
                 "/manage",
                 data=dict(
-                    password="secret", alternate="a", mode="series", fill="clips"
+                    csrf=token(self.http), alternate="a", mode="series", fill="clips"
                 ),
             ).status_code,
             303,
@@ -90,7 +93,7 @@ class BroadcastTests(TestCase):
             response = self.http.post(
                 "/manage",
                 data=dict(
-                    password="secret",
+                    csrf=token(self.http),
                     filler="save",
                     scope=scope,
                     clip="Filler/clip.mp4",
@@ -101,7 +104,7 @@ class BroadcastTests(TestCase):
             response = self.http.post(
                 "/manage",
                 data=dict(
-                    password="secret",
+                    csrf=token(self.http),
                     alternate="a",
                     mode="smart",
                     branding=branding,

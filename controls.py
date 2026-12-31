@@ -1,5 +1,3 @@
-import hashlib
-import hmac
 import json
 import os
 import threading
@@ -22,15 +20,7 @@ def register(app):
     def manage():
         with closing(manager.connect()) as db:
             cfg = manager.settings(db)
-            digest = os.environ.get("ADMIN_SHA256", "")
             if request.method == "POST":
-                if not digest or not hmac.compare_digest(
-                    digest,
-                    hashlib.sha256(
-                        request.form.get("password", "").encode()
-                    ).hexdigest(),
-                ):
-                    abort(403, "A valid Replay management key is required.")
                 if "filler" in request.form:
                     config = filler.settings(db)
                     scope = request.form.get("scope", "")
@@ -117,21 +107,21 @@ def register(app):
                     db.commit()
                 else:
                     try:
-                        new = manager.validate(request.form)
-                        interval = int(
-                            request.form.get(
-                                "interval", os.getenv("REFRESH_SECONDS", "1800")
-                            )
+                        new = manager.validate(
+                            {
+                                **request.form,
+                                **{
+                                    k: cfg[k]
+                                    for k in ("series_quality", "movie_quality")
+                                },
+                            }
                         )
-                        if not 60 <= interval <= 86400:
-                            raise ValueError("Invalid interval")
                     except (ValueError, KeyError, TypeError):
                         abort(
                             400,
                             "Check the numeric limits, provider choices and ID mappings.",
                         )
                     db.execute("UPDATE jobs SET candidate=0")
-                    manager.save(db, "refresh_seconds", interval)
                     manager.save(db, "config", new)
                 wake.set()
                 return redirect(
@@ -142,23 +132,14 @@ def register(app):
                 "manage.html",
                 page="settings" if request.path == "/settings" else "requests",
                 cfg=cfg,
-                interval=manager.load(
-                    db, "refresh_seconds", os.getenv("REFRESH_SECONDS", "1800")
-                ),
                 options=manager.OPTIONS,
                 limits=manager.LIMITS,
                 mapping=json.dumps(cfg["mapping"], indent=2),
                 report=manager.load(db, "report", {}),
                 jobs=jobs,
                 saved=request.args.get("saved"),
-                admin=bool(digest),
+                admin=True,
                 used=sum(j["size"] for j in jobs),
                 auto=os.getenv("AUTO_REQUEST") == "true",
                 cleanup=os.getenv("AUTO_CLEANUP") == "true",
-                connected={
-                    p: bool(
-                        os.getenv(p.upper() + "_URL") and os.getenv(p.upper() + "_KEY")
-                    )
-                    for p in ("silo", "seerr", "sonarr", "radarr")
-                },
             )

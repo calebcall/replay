@@ -8,9 +8,8 @@ from pathlib import Path
 
 import requests
 
+import connections
 from lineup import Silo
-
-env = os.environ
 
 
 class DownloadFailed(Exception):
@@ -34,12 +33,12 @@ def api(provider, method, route, body=None, **params):
     if method.upper() == "DELETE":
         require(
             not is_shared(provider)
-            and env.get(provider.upper() + "_DEDICATED") == "true",
+            and connections.get(provider.upper() + "_DEDICATED") == "true",
             "Deletion requires a dedicated instance",
         )
     prefix = provider.upper()
-    url = env.get(prefix + "_URL", "").rstrip("/")
-    key = env.get(prefix + "_KEY")
+    url = connections.get(prefix + "_URL", "").rstrip("/")
+    key = connections.get(prefix + "_KEY")
     require(url and key, "Missing provider settings")
     version = "/api/v1" if provider == "seerr" else "/api/v3"
     r = requests.request(
@@ -97,18 +96,18 @@ def shared(job):
 
 
 def is_shared(provider):
-    return env.get(provider.upper() + "_SHARED") == "true"
+    return connections.get(provider.upper() + "_SHARED") == "true"
 
 
 def roots(provider):
     tv = provider == "sonarr"
     name = "TVShows" if tv else "Movies"
-    dedicated = env.get(provider.upper() + "_DEDICATED") == "true"
+    dedicated = connections.get(provider.upper() + "_DEDICATED") == "true"
     require(is_shared(provider) != dedicated, "Select exactly one instance mode")
     if dedicated:
         path = Path("/rewind") / name
         return path, path
-    root = Path(env.get(provider.upper() + "_ROOT", ""))
+    root = Path(connections.get(provider.upper() + "_ROOT", ""))
     require(
         root.is_absolute() and root != Path("/") and ".." not in root.parts,
         "Missing or invalid provider root",
@@ -164,12 +163,12 @@ def parent(job, db, create=False):
     remote, local = roots(provider)
     root = str(remote)
     shared_instance = is_shared(provider)
-    url = env.get(provider.upper() + "_URL", "").rstrip("/")
+    url = connections.get(provider.upper() + "_URL", "").rstrip("/")
     row = db.execute(
         "SELECT * FROM parents WHERE provider=? AND external=?", (provider, tid)
     ).fetchone()
     if row:
-        previous = env.get(provider.upper() + "_PREVIOUS_URL", "").rstrip("/")
+        previous = connections.get(provider.upper() + "_PREVIOUS_URL", "").rstrip("/")
         require(
             row["url"] == url
             or (shared_instance and previous and row["url"] == previous),

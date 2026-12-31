@@ -23,20 +23,17 @@ Open Requests at `/requests` or Settings at `/settings`. The original `/manage` 
 
 ### Management access
 
-Use HTTPS on a trusted network. Anyone who can reach the service can read the guide and history and play channels. Saving preferences or pinning requires the management key with each submission. Generate a private key outside the project and copy only the digest to ADMIN_SHA256 in .env.
+Use HTTPS and restrict the service to trusted networks. The M3U playlist, XMLTV guide and live streams remain accessible without signing in so Silo can play them. Replay requires authentication for the UI, previews, reports and changes.
 
-```sh
-umask 077
-mkdir -p ~/.config/rewind
-openssl rand -hex 32 > ~/.config/rewind/admin-new.txt
-tr -d '\n' < ~/.config/rewind/admin-new.txt | sha256sum
-```
+Local login is the default. On first visit, create one administrator with a password of at least 12 characters. Existing installations use their previous management key once for setup. Without ADMIN_SHA256, Replay generates a private setup key on first visit. Read it with `docker compose exec rewind cat /app/data/setup-key`. After setup the key cannot sign in or authorize requests. Sessions expire after 12 hours or a restart. Change the password under Settings to invalidate other sessions.
+
+For Authentik forward auth, configure the proxy to authenticate every UI request and overwrite X-Authentik-Username. Set AUTH_MODE=proxy, TRUSTED_PROXIES to the comma-separated addresses of the direct proxy peers and PROXY_USERS to the exact authorized usernames. Restrict direct access to the backend and avoid trusting a shared Docker network. Exempt the playback endpoints at the proxy. Do not enable proxy mode until the header and network restrictions are in place.
 
 SQLite state lives in /app/data/rewind.db. Keep the state volume across redeployments, use a single replica and back it up. Dashboard settings supersede initial environment defaults after saving. The monitor and guide use the same lookahead as requests. Source coverage can be shorter than the configured window. Set an explicit list of channel IDs. A channel missing from the feed, a gap, a failed refresh or a truncated horizon blocks cleanup.
 
 ### Provider setup
 
-Choose TV and movie providers independently. Credentials go in environment variables, never in the dashboard. Set each provider's URL to the server base URL without the API suffix. Only enable AUTO_REQUEST=true after verifying mappings, quality profiles, the guide and the daily limit. Each attempted submission counts once. An interrupted or refused write stays in Review for manual reconciliation. There is no automatic retry of an ambiguous write.
+Choose TV and movie providers independently. Open Providers to test and save connections. Test Sonarr or Radarr to discover available root folders and profiles. Saved connections override environment defaults. Use deployment settings to remove an override. API keys and XMLTV URLs stay hidden. Keep the encrypted SQLite settings and the private connections.key file in the state volume together when backing up. A copy of both can decrypt the credentials. Dedicated instances and migrations of tracked titles stay deployment-managed. Set each provider's URL to the server base URL without the API suffix. Only enable AUTO_REQUEST=true after verifying mappings, quality profiles, the guide and the daily limit. Each attempted submission counts once. An interrupted or refused write stays in Review for manual reconciliation. There is no automatic retry of an ambiguous write.
 
 - Silo uses SILO_URL, SILO_KEY and optional PROFILE_ID. The profile must have request permission. The provider rechecks Silo eligibility and sends explicit seasons.
 - Seerr uses SEERR_URL and SEERR_KEY. It sends a movie or one season through the configured approval workflow. Shared-provider records are protected indefinitely. Replay never removes their media.
@@ -68,7 +65,7 @@ Pull `git.spammyhagar.com/caleb/rewind:stable` for the latest successful main bu
 
 ### One-time episode test
 
-With Sonarr selected and a complete guide, open a missing episode on the management page and choose **Request once**. Enter the show's exact TVDB ID and management key. The action verifies the title and applies the daily limit, storage limit and duplicate checks. It can add an unmonitored show and issue one episode search even when automatic requests are off. It never saves a recurring title approval. Use **Refresh guide and imports** to check progress. Review an uncertain result in Sonarr before taking further action.
+With Sonarr selected and a complete guide, open a missing episode on the management page and choose **Request once**. Enter the show's exact TVDB ID when prompted. The action verifies the title and applies the daily limit, storage limit and duplicate checks. It can add an unmonitored show and issue one episode search even when automatic requests are off. It never saves a recurring title approval. Use **Refresh guide and imports** to check progress. Review an uncertain result in Sonarr before taking further action.
 
 Replay checks pending imports every minute during the first 24 hours. These checks update in-memory slots without submitting requests or running retention. Refresh the guide in Silo to pick up changes to previously unavailable listings.
 
@@ -80,17 +77,17 @@ Failed downloads remain in acquisition history. Replay checks for later retries 
 
 ## Interactive guide and playback rules
 
-Open the guide at the service root. Select a programme for its original listing, substitute details, a short preview from the beginning of the file, or a one-time request for an eligible missing episode or movie. Requests require a management key and a verified provider ID. Search and availability filters show upcoming listings across the current guide. Coverage is based on scheduled slot duration, including any off-air tail after a short file.
+Open the guide at the service root. Select a programme for its original listing, substitute details, a short preview from the beginning of the file, or a one-time request for an eligible missing episode or movie. Requests require a verified provider ID. Search and availability filters show upcoming listings across the current guide. Coverage is based on scheduled slot duration, including any off-air tail after a short file.
 
 In file mode, select a channel name to set its fallback rule. By default a missing episode can use another local episode of the same series. The optional channel rule also allows reruns from that channel's matched listings of the same type and scheduled duration. Choose No substitute to disable substitutions. Unidentified and ambiguous listings use the selected filler. Playback returns to the guide at the slot boundary. The XMLTV export describes what plays. Substitutes never count as exact coverage or remove the original from request planning.
 
-Settings lets you search the current XMLTV catalog, select channels and change the refresh interval. The feed location and credentials remain deployment settings. Saving changes requires the management key. Preview and playback share the four-encoder limit.
+Select channels in Settings. Configure the XMLTV URL and refresh interval in Providers. Preview and playback share the four-encoder limit.
 
 ## Broadcast filler
 
 Replay follows the configured XMLTV feed. Each broadcast time stays fixed, even when an episode is missing or ends early. Select a station name in the guide to choose the substitution rule and what fills any remaining time. Options include an off-air card, a station ID with the next playable title, and a rotation of local clips. Each selected clip can play once per break when it fits, with a one-second margin. The station ID fills any time left. An empty clip selection falls back to the station ID.
 
-Mount approved clips read-only under DATA_DIR/filler (normally /app/data/filler). Open Settings → Broadcast filler with your management key to choose up to 40 shared clips or a separate selection for each station. Clear a station’s selection to inherit the shared clips. Save the per-channel rule from the guide. The next refresh applies changes. Filler never triggers a media request or changes the original schedule.
+Mount approved clips read-only under DATA_DIR/filler (normally /app/data/filler). Open Settings → Broadcast filler to choose up to 40 shared clips or a separate selection for each station. Clear a station’s selection to inherit the shared clips. Save the per-channel rule from the guide. The next refresh applies changes. Filler never triggers a media request or changes the original schedule.
 
 
 ### Smart fallback and on-screen graphics

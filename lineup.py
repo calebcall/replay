@@ -10,10 +10,12 @@ from urllib.parse import quote
 import requests
 from defusedxml.ElementTree import fromstring
 
+import connections
+
 env = os.environ
 DATA = Path(env.get("DATA_DIR", "data"))
 ROOT = Path(env.get("MEDIA_ROOT", "/media"))
-SOURCE = env.get("XMLTV", "")
+SOURCE = connections.get("XMLTV", "")
 CHANNELS = set(filter(None, map(str.strip, env.get("CHANNELS", "").split(","))))
 LIMIT = 128 * 1024**2
 
@@ -143,11 +145,13 @@ def local_file(files):
 
 class Silo:
     def __init__(self):
-        self.url = env["SILO_URL"].rstrip("/") + "/api/v2"
+        self.url = connections.get("SILO_URL", "").rstrip("/") + "/api/v2"
         self.session = requests.Session()
-        self.session.headers["Authorization"] = "Bearer " + env["SILO_KEY"]
-        if env.get("PROFILE_ID"):
-            self.session.headers["X-Profile-Id"] = env["PROFILE_ID"]
+        self.session.headers["Authorization"] = "Bearer " + connections.get(
+            "SILO_KEY", ""
+        )
+        if connections.get("PROFILE_ID"):
+            self.session.headers["X-Profile-Id"] = connections.get("PROFILE_ID")
         self.cache = {}
         mapping = Path(env.get("MAPPING", "config/mapping.json"))
         self.pins = json.loads(mapping.read_text()) if mapping.exists() else {}

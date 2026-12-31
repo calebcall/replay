@@ -5,7 +5,8 @@
 <main class="admin">
 <div class="heading"><div><h1>{{page|capitalize}}</h1>
 <small>Automatic requests {{'on' if auto else 'off'}} · Cleanup {{'enabled' if cleanup else 'dry run'}}</small></div>
-{% if page=='requests' %}<a class="action" href="./settings#providers">Configure providers</a>{% endif %}</div>
+{% if page=="settings" and local_auth %}<a class="action" href="./account">Change password</a>{% endif %}
+{% if page=='requests' %}<a class="action" href="./providers">Configure providers</a>{% endif %}</div>
 {% if saved %}<p><b>Saved.</b> Refreshing the guide. Reload to see the latest results.</p>{% endif %}
 {% if page=='requests' %}
 <div class="stats">
@@ -16,19 +17,19 @@
 </div>
 {% if not report.healthy %}<p><em>Cleanup paused.</em> Every selected channel needs continuous guide coverage for the full lookahead.</p>{% endif %}
 <section id="history"><h2>Acquisition history</h2>
-{% if admin and jobs %}<form class="row" method="post" action="./manage"><input type="password" name="password" required placeholder="Management key"><button name="refresh">Refresh guide and imports</button></form>{% endif %}
+{% if admin and jobs %}<form class="row" method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}"><button name="refresh">Refresh guide and imports</button></form>{% endif %}
 {% for j in jobs %}<div class="line"><div>{{j.title}} {{'S'~j.season if j.season}} {{'E'~j.episode if j.episode}} · {{j.provider}}<br><small>{{j.state}} · {{j.reason}} · Last scheduled end <time data-t="{{j.last_end}}"></time></small></div>
-{% if admin and j.state in ['Managed','Pending'] %}<form method="post" action="./manage"><input type="password" name="password" required placeholder="Management key"><button name="pin" value="{{j.id}}">{{'Release pin' if j.pinned else 'Keep forever'}}</button></form>{% endif %}</div>
+{% if admin and j.state in ['Managed','Pending'] %}<form method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}"><button name="pin" value="{{j.id}}">{{'Release pin' if j.pinned else 'Keep forever'}}</button></form>{% endif %}</div>
 {% else %}<p>No acquisitions recorded. Existing library files are protected.</p>{% endfor %}</section>
 
 <section><div class="row"><h2>Missing media</h2><input type="search" id="lookup" placeholder="Filter by title" aria-label="Filter missing media"></div>
 <p>Repeated airings are grouped. Check each title before submitting a request.</p>
 <div id="missing">
 {% for j in report.proposals %}<div class="line"><div>{{j.title}} {% if j.season %}<b>S{{j.season}}{{' E'~j.episode if j.episode}}</b>{% else %}{{j.year}}{% endif %}<br><small>Next slot · <time data-t="{{j.start}}"></time></small></div><em>{{'Provider off' if j.provider=='off' else j.provider|capitalize~' · '~(j.external or 'Needs '~j.identifier|upper~' ID')}}</em>
-{% if admin and j.provider=="sonarr" and j.episode %}<details><summary>Request once</summary><form method="post" action="./manage">
+{% if admin and j.provider=="sonarr" and j.episode %}<details><summary>Request once</summary><form method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}">
 <p>Search only for {{j.title}} S{{j.season}} E{{j.episode}}. This may add an unmonitored series to Sonarr. Automatic requests stay unchanged.</p>
 <label>TVDB series ID<input type="number" min="1" required name="tvdb" value="{{j.external or ''}}"></label>
-<label>Management key<input type="password" name="password" required></label>
+
 <button name="once" value="{{j.key}}">Request episode</button></form></details>{% endif %}
 </div>{% else %}<p>No missing groups from the latest scan.</p>{% endfor %}
 <p hidden id="empty">No matching titles.</p></div></section>
@@ -42,30 +43,28 @@ lookup.oninput=()=>{
 };
 </script>
 {% else %}
-<form method="post" action="./manage">
+<form method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}">
 <section id="channels-section" class="setting"><div><h2>Guide channels</h2><p>Search the XMLTV feed to add or remove stations.</p></div><div>
 <label>Find a channel<input id="find" type="search" placeholder="Search by channel name or ID"></label>
 <div id="results"></div>
 <label>XMLTV channel IDs, comma separated<input id="channels" name="channels" required value="{{cfg.channels|join(', ')}}"></label>
-<label>Refresh interval in seconds<input name="interval" type="number" min="60" max="86400" value="{{interval}}"></label>
 </div></section>
-<section id="providers" class="setting"><div><h2>Request providers</h2><p>Set credentials in the deployment. Shared providers protect existing titles from deletion.</p></div><div>
+<section id="providers" class="setting"><div><h2>Request providers</h2><p>Manage connections in <a href="./providers">Providers</a>. Shared providers protect existing titles from deletion.</p></div><div>
 <div class="fields">{% for k,opts in options.items() %}<label>{{'TV shows' if k=='series' else 'Movies'}}<select name="{{k}}">{% for opt in opts %}<option value="{{opt}}" {{'selected' if cfg[k]==opt}}>{{opt|capitalize}}</option>{% endfor %}</select></label>{% endfor %}</div>
 {% for provider,status in report.get('providers',{}).items() %}<div class="line"><b>{{provider|capitalize}}</b><small>{{status}}</small></div>{% endfor %}
-<p>{% for p,v in connected.items() %}{{p|capitalize}} · {{'configured' if v else 'no credentials'}} &nbsp; {% endfor %}</p>
 </div></section>
-<section class="setting"><div><h2>Limits and profiles</h2><p>Deployment switches control automatic requests and cleanup.</p></div><div>
-<div class="fields">{% for k,title in [('hours','Lookahead · hours'),('grace','Retention · hours'),('daily','Requests per UTC day'),('budget','Storage limit · GB'),('series_quality','Sonarr profile ID'),('movie_quality','Radarr profile ID')] %}<label>{{title}}<input name="{{k}}" type="number" required min="{{limits[k][0]}}" max="{{limits[k][1]}}" value="{{cfg[k]}}"></label>{% endfor %}</div>
+<section class="setting"><div><h2>Request limits</h2><p>Deployment switches control automatic requests and cleanup.</p></div><div>
+<div class="fields">{% for k,title in [('hours','Lookahead · hours'),('grace','Retention · hours'),('daily','Requests per UTC day'),('budget','Storage limit · GB')] %}<label>{{title}}<input name="{{k}}" type="number" required min="{{limits[k][0]}}" max="{{limits[k][1]}}" value="{{cfg[k]}}"></label>{% endfor %}</div>
 </div></section>
 <section class="setting"><div><h2>Approved titles</h2><p>Sonarr targets episodes using TVDB IDs. Seerr and Silo request seasons using TMDB IDs. Movies use TMDB. Only mapped titles can submit.</p>
 </div><div><label>Approved titles · JSON<textarea name="mapping" rows="5">{{mapping}}</textarea></label>
 <small>Example &nbsp; <code>{"series:The Office":{"tmdb":2316,"tvdb":73244},"movie:Heat:1995":{"tmdb":949}}</code></small>
 </div></section>
-<div class="save">{% if admin %}<label >Management key<input name="password" type="password" required autocomplete="current-password"></label><button>Save &amp; refresh</button>{% else %}<p>Read-only. Set ADMIN_SHA256 to enable editing.</p>{% endif %}
+<div class="save">{% if admin %}<button>Save &amp; refresh</button>{% endif %}
 </div></form>
 {% if admin %}<section id="filler"><h2>Broadcast filler</h2>
 <p>Choose clips for gaps and early endings. Select a station in the <a href="./">broadcast guide</a> to enable clips or station IDs for that channel.</p>
-<form method="post" action="./manage" class="row"><label>Clip selection<select name="scope"><option value="">Shared library</option>{% for key in cfg.channels %}<option value="{{key}}">{{key}}</option>{% endfor %}</select></label><label>Management key<input type="password" name="password" required></label><button name="filler" value="browse">Choose filler clips</button></form></section>{% endif %}
+<form method="post" action="./manage" class="row"><input type="hidden" name="csrf" value="{{session.csrf}}"><label>Clip selection<select name="scope"><option value="">Shared library</option>{% for key in cfg.channels %}<option value="{{key}}">{{key}}</option>{% endfor %}</select></label><button name="filler" value="browse">Choose filler clips</button></form></section>{% endif %}
 <script>
 const search=document.querySelector('#find'),ids=document.querySelector('#channels'),results=document.querySelector('#results');
 let catalog;

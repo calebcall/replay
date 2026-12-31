@@ -7,12 +7,12 @@ main{max-width:720px;padding-bottom:50px}label{display:block;padding:12px 0;bord
 <main class="clips"><p><a href="./settings#filler">← Settings</a></p>
 <h1>Broadcast filler</h1>
 <p>Choose up to 40 clips. Each clip plays at most once per break. The station ID fills the remaining time.</p>
-<form method="post" action="./manage">
+<form method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}">
 <input type="hidden" name="scope" value="{{scope}}">
 <strong>{{scope or 'Shared library'}}</strong>
 {% if scope %}<p>Clear all selections to use the shared library.</p>{% endif %}
 {% for ref in files %}<label><input type="checkbox" name="clip" value="{{ref}}" {% if ref in selected %}checked{% endif %}>{{ref[7:]}}</label>
 {% else %}<p>No clips found. Check the read-only filler mount.</p>{% endfor %}
-{% if files %}<label>Management key <input type="password" name="password" required></label>
+{% if files %}
 <button name="filler" value="save">Save selection</button>{% endif %}
 </form></main></body></html>

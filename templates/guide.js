@@ -196,7 +196,4 @@ $("detail").onclose = () => {
   video.removeAttribute("src");
   video.load();
   video.hidden = true;
-  document
-    .querySelectorAll("input[type=password]")
-    .forEach((i) => (i.value = ""));
 };

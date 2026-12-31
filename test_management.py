@@ -9,6 +9,7 @@ from unittest.mock import patch
 import app
 import manager as m
 import providers
+from test_access import signed_in, token
 
 
 class Management(TestCase):
@@ -60,10 +61,10 @@ class Management(TestCase):
         self.assertEqual(m.plan([dict(self.slot, path="existing")], self.cfg), [])
 
     def test_admin(self):
-        http = app.app.test_client()
+        http = signed_in("test")
         self.assertEqual(http.get("/manage").status_code, 200)
         self.assertEqual(http.post("/manage").status_code, 403)
-        data = dict(self.cfg, password="test", channels="b,c", mapping="{}")
+        data = dict(self.cfg, csrf=token(http), channels="b,c", mapping="{}")
         self.assertEqual(
             http.post("/manage", data=dict(data, grace=-5)).status_code, 400
         )
@@ -152,7 +153,7 @@ class Management(TestCase):
             route="/episodefile/5",
         )
         with (
-            patch.object(providers, "inspect_file", return_value=f) as inspect,
+            patch.object(providers, "inspect_file", return_value=f),
             patch.object(providers, "api") as api,
         ):
             m.reconcile(self.db, [self.slot], self.cfg, self.now, True)
@@ -228,7 +229,7 @@ class Management(TestCase):
             )
 
     def test_one_time_sonarr(self):
-        http = app.app.test_client()
+        http = signed_in("test")
         result = {"a": {"slots": [self.slot, dict(self.slot, episode=6)]}}
         cfg = dict(self.cfg, mapping={})
         m.save(self.db, "config", cfg)
@@ -241,9 +242,9 @@ class Management(TestCase):
         ):
             m.run(self.db, result, cfg, self.now)
             key = m.plan([self.slot], cfg)[0]["key"]
-            data = dict(once=key, tvdb=3, password="test")
+            data = dict(once=key, tvdb=3, csrf=token(http))
             self.assertEqual(
-                http.post("/manage", data=dict(data, password="")).status_code, 403
+                http.post("/manage", data=dict(data, csrf="")).status_code, 403
             )
             self.assertEqual(
                 http.post("/manage", data=dict(data, tvdb=4)).status_code, 409
@@ -278,8 +279,8 @@ class Management(TestCase):
         ):
             m.run(self.db, {"a": {"slots": [slot]}}, self.cfg, self.now)
             key = m.plan([slot], self.cfg)[0]["key"]
-            data = dict(once=key, provider_id=3, password="test")
-            http = app.app.test_client()
+            http = signed_in("test")
+            data = dict(once=key, provider_id=3, csrf=token(http))
             lookup.return_value = [dict(tmdbId=3, title="Example", year=2002)]
             self.assertEqual(http.post("/manage", data=data).status_code, 409)
             send.assert_not_called()
@@ -288,11 +289,11 @@ class Management(TestCase):
             self.assertEqual(send.call_args.args[0]["provider"], "radarr")
 
     def test_channel_policy_and_guide(self):
-        http = app.app.test_client()
+        http = signed_in("test")
         data = dict(alternate="a", mode="channel")
         self.assertEqual(http.post("/manage", data=data).status_code, 403)
         self.assertEqual(
-            http.post("/manage", data=dict(data, password="test")).status_code, 303
+            http.post("/manage", data=dict(data, csrf=token(http))).status_code, 303
         )
         self.assertEqual(m.load(self.db, "alternates", {}), {"a": "channel"})
         self.slot["alternate"] = dict(

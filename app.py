@@ -12,16 +12,21 @@ import requests
 from flask import Flask, Response, abort, render_template
 from waitress import serve
 
+import access
 import broadcast
 import catalog_pool
+import connections
 import controls
 import filler
+import integrations
 import manager
 from library import Library, coverage, playback, schedule_alternates
 from lineup import DATA, SOURCE, Silo, env, parse, read_feed
 
 app = Flask(__name__)
+access.register(app)
 controls.register(app)
+integrations.register(app, controls.wake)
 active_hours = 48
 base = env.get("BASE_URL", "http://127.0.0.1:8787").rstrip("/")
 snapshot = {}
@@ -98,17 +103,19 @@ def refresh():
     global snapshot, problem, updated, active_hours, catalog
     DATA.mkdir(exist_ok=True, parents=True)
     while True:
+        connections.snapshot()
+        source = connections.get("XMLTV", SOURCE)
         try:
             interval = (
-                max(60, int(env.get("REFRESH_SECONDS", "1800"))) if SOURCE else 60
+                max(60, int(env.get("REFRESH_SECONDS", "1800"))) if source else 60
             )
             now = int(time.time())
-            if SOURCE:
+            if source:
                 with closing(manager.connect()) as db:
                     cfg = manager.settings(db)
                     rules = manager.load(db, "alternates", {})
                     interval = manager.load(db, "refresh_seconds", interval)
-                feed = read_feed(SOURCE)
+                feed = read_feed(source)
                 catalog = {
                     c.get("id"): c.findtext("display-name", c.get("id"))
                     for c in feed.findall("channel")
@@ -169,7 +176,7 @@ def refresh():
         while not controls.wake.wait(min(60, max(0, deadline - time.monotonic()))):
             if time.monotonic() >= deadline:
                 break
-            if SOURCE and snapshot and not problem:
+            if source and snapshot and not problem:
                 try:
                     with closing(manager.connect()) as db:
                         manager.poll_imports(db, snapshot, int(time.time()))
@@ -217,7 +224,7 @@ def home():
         cfg=cfg,
         rules=rules,
         playback=playback,
-        admin=bool(env.get("ADMIN_SHA256")),
+        admin=True,
         hours=active_hours,
         label=manager.label,
         proposals={
@@ -226,9 +233,9 @@ def home():
         },
         files=env.get("MATCH_MODE") == "files",
         error=problem,
-        demo=not SOURCE,
+        demo=not connections.get("XMLTV", SOURCE),
         base=base,
-        auto=SOURCE and env.get("AUTO_REQUEST") == "true",
+        auto=connections.get("XMLTV", SOURCE) and env.get("AUTO_REQUEST") == "true",
         updated=updated,
         now=now,
     )
@@ -519,6 +526,7 @@ def live(key):
 
 
 if __name__ == "__main__":
+    integrations.restore()
     threading.Thread(target=refresh, daemon=True).start()
     serve(
         app,
