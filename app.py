@@ -13,6 +13,7 @@ from flask import Flask, Response, abort, render_template
 from waitress import serve
 
 import access
+import blocks
 import broadcast
 import catalog_pool
 import connections
@@ -112,7 +113,15 @@ def refresh():
             active_hours = cfg["hours"]
             with closing(manager.connect()) as db:
                 filler.apply(result, filler.settings(db))
-            snapshot, updated, problem = result, int(time.time()), ""
+            library = silo if files else None
+            if (
+                not files
+                and cfg["timing"] in ("daily", "bonus")
+                and all(Path("/media", d).is_dir() for d in ("Movies", "TVShows"))
+            ):
+                library = Library(Path("/media"), slots)
+            timeline = blocks.schedule(result, library, cfg, snapshot, int(time.time()))
+            snapshot, updated, problem = timeline, int(time.time()), ""
             if proposals:
                 try:
                     with closing(manager.connect()) as db:
@@ -144,7 +153,12 @@ def refresh():
             if snapshot and not problem:
                 try:
                     with closing(manager.connect()) as db:
-                        manager.poll_imports(db, snapshot, int(time.time()))
+                        before = [s["path"] for s in slots]
+                        manager.poll_imports(db, result, int(time.time()))
+                        if before != [s["path"] for s in slots]:
+                            snapshot = blocks.schedule(
+                                result, library, cfg, snapshot, int(time.time())
+                            )
                 except Exception:
                     logging.error("Unable to check pending imports")
         controls.wake.clear()
@@ -298,8 +312,10 @@ def guide():
             )
             s = playback(s)
             ET.SubElement(p, "title").text = (
-                s["title"] if s["path"] else break_title(ch)
+                s["title"] if s["path"] or s.get("idle") else break_title(ch)
             )
+            if s.get("bonus"):
+                ET.SubElement(p, "desc").text = "Bonus episode"
             if s["path"] and s["season"]:
                 ET.SubElement(
                     p, "episode-num", system="xmltv_ns"
@@ -443,7 +459,9 @@ def stream(key):
             exhausted = slot["start"]
             seek = now - slot["start"]
             graphics = presentation(channel, slot)
-        elif channel.get("filler", "off") != "off":
+        elif channel.get("filler", "off") != "off" and not (
+            active and slot.get("block_end")
+        ):
             token = (slot["start"] if slot else 0, bool(active))
             if token != break_id:
                 tried.clear()

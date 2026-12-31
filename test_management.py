@@ -117,6 +117,33 @@ class Management(TestCase):
                 providers.episode({"id": 1}, dict(season=1, episode=5), wait=True), ep
             )
 
+    def test_timing_setting_round_trip(self):
+        http = signed_in()
+        data = dict(
+            self.cfg,
+            csrf=token(http),
+            channels="a",
+            mapping="{}",
+            series="off",
+            movie="off",
+            timing="daily",
+            resync_time="02:15",
+            resync_zone="America/Denver",
+        )
+        for changes in (
+            dict(timing="unknown"),
+            dict(resync_time="26:00"),
+            dict(resync_zone="bad/zone"),
+        ):
+            self.assertEqual(
+                http.post("/manage", data=dict(data, **changes)).status_code, 400
+            )
+        self.assertEqual(http.post("/manage", data=data).status_code, 303)
+        page = http.get("/settings").data
+        self.assertIn(b'value="daily" selected', page)
+        self.assertIn(b'value="02:15"', page)
+        self.assertIn(b"selected>America/Denver", page)
+
     def test_action_feedback(self):
         http = signed_in()
         response = http.post("/manage", data={"csrf": token(http), "refresh": ""})

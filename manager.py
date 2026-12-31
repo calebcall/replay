@@ -3,6 +3,8 @@
 import json
 import sqlite3
 import time
+from datetime import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import requests
 
@@ -29,6 +31,9 @@ DEFAULT = {
     "hours": 48,
     "grace": 48,
     "daily": 0,
+    "timing": "bonus",
+    "resync_time": "00:00",
+    "resync_zone": "UTC",
     "budget": 500,
     "series_quality": 1,
     "movie_quality": 1,
@@ -81,6 +86,15 @@ def validate(data):
         if data[k] not in opts:
             raise ValueError(k)
         cfg[k] = data[k]
+    for field in ("timing", "resync_time", "resync_zone"):
+        cfg[field] = data.get(field, DEFAULT[field])
+    if cfg["timing"] not in ("fixed", "compact", "bonus", "daily"):
+        raise ValueError("timing")
+    datetime.strptime(cfg["resync_time"], "%H:%M")
+    try:
+        ZoneInfo(cfg["resync_zone"])
+    except ZoneInfoNotFoundError as exc:
+        raise ValueError("resync_zone") from exc
     cfg["channels"] = sorted(
         set(x.strip() for x in data["channels"].split(",") if x.strip())
     )

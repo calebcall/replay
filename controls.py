@@ -2,6 +2,7 @@ import json
 import threading
 import time
 from contextlib import closing
+from zoneinfo import available_timezones
 
 import requests
 from flask import abort, flash, redirect, render_template, request
@@ -237,6 +238,9 @@ def register(app):
                 cfg=cfg,
                 options=manager.OPTIONS,
                 limits=manager.LIMITS,
+                zones=sorted(available_timezones())
+                if request.path == "/settings"
+                else [],
                 configured=integrations.configured,
                 mapping=json.dumps(cfg["mapping"], indent=2),
                 report=report,

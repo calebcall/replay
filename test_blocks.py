@@ -1,0 +1,132 @@
+import unittest
+from datetime import datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from xml.etree import ElementTree as ET
+from zoneinfo import ZoneInfo
+
+import app
+import blocks
+import manager
+from library import Library
+
+
+class Blocks(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        (self.root / "Movies").mkdir()
+        self.files = {}
+        self.slots = []
+        for n in range(1, 5):
+            self.add("Example", n, 1320)
+        self.add("Next", 1, 1320)
+        self.source = {"a": dict(name="Network", slots=self.slots)}
+        self.enterContext(
+            patch.object(
+                blocks.broadcast, "runtime", side_effect=lambda p: self.files.get(p, 0)
+            )
+        )
+
+    def add(self, title, n, seconds, scheduled=True):
+        p = self.root / "TVShows" / title / f"S01E{n:02d}.mkv"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"episode")
+        self.files[str(p)] = seconds
+        if scheduled:
+            start = len(self.slots) * 1800
+            self.slots.append(
+                dict(
+                    title=title,
+                    season=1,
+                    episode=n,
+                    kind="series",
+                    year=0,
+                    start=start,
+                    end=start + 1800,
+                    path=str(p),
+                    status="Ready",
+                )
+            )
+        return str(p)
+
+    def build(self, mode="bonus", previous=None, now=0, **extra):
+        library = Library(self.root, self.slots)
+        return blocks.schedule(
+            self.source,
+            library,
+            dict(manager.DEFAULT, timing=mode, **extra),
+            previous or {},
+            now,
+        )["a"]["slots"]
+
+    def test_bonus_when_earned_and_export(self):
+        self.add("Example", 5, 1320, False)
+        slots = self.build()
+        self.assertEqual([s["episode"] for s in slots], [1, 2, 3, 5, 4, 0, 1, 0])
+        self.assertEqual(
+            [s["start"] for s in slots], [0, 1320, 2640, 3960, 5280, 6600, 7200, 8520]
+        )
+        self.assertEqual(self.slots[3]["start"], 5400)
+        self.assertEqual(len(self.slots), 5)
+        with patch.object(
+            app,
+            "snapshot",
+            {"a": dict(name="Network", slots=slots, filler="clips", clips=["x"])},
+        ):
+            xml = ET.fromstring(app.app.test_client().get("/guide.xml").data)
+        programmes = xml.findall("programme")
+        self.assertEqual(programmes[3].findtext("episode-num"), "0.4.")
+        self.assertEqual(programmes[3].findtext("desc"), "Bonus episode")
+        self.assertEqual(programmes[5].findtext("title"), "Off air")
+        self.assertEqual(
+            [(p.get("start"), p.get("stop")) for p in programmes],
+            [(app.xmltime(s["start"]), app.xmltime(s["end"])) for s in slots],
+        )
+
+    def test_daily_local_boundary(self):
+        base = int(
+            datetime(2026, 7, 1, 22, 30, tzinfo=ZoneInfo("America/Denver")).timestamp()
+        )
+        for s in self.slots:
+            s["start"] += base
+            s["end"] += base
+        self.slots[1]["title"] = "Second"
+        slots = self.build("daily", resync_zone="America/Denver", resync_time="23:50")
+        self.assertEqual(slots[1]["start"], base + 1320)
+        self.assertEqual(slots[3]["end"], base + 5400)
+        self.assertTrue(slots[3]["idle"])
+        self.assertEqual(slots[4]["start"], base + 5400)
+        self.assertEqual(slots[5]["start"], base + 5400 + 1320)
+
+    def test_refresh_preserves_early_episode_and_bonus(self):
+        self.add("Example", 5, 1320, False)
+        old = self.build()
+        for now in (1600, 3670, 4100, 5300, 6700):
+            self.slots[:] = [s for s in self.slots if s["end"] > now]
+            new = self.build(previous={"a": {"slots": old}}, now=now)
+            self.assertEqual(new, [s for s in old if s["end"] > now])
+
+    def test_no_repeats_fixed_and_compact(self):
+        self.assertFalse(any(s.get("bonus") for s in self.build()))
+        self.add("Example", 5, 1200, False)
+        self.assertEqual(self.build("compact")[4]["start"], 5280)
+        self.assertEqual(self.build("fixed")[2]["start"], 1800)
+
+    def test_longer_cut_reserved_unknown_and_overrun_skipped(self):
+        self.add("Example", 5, 1320, False)
+        self.files[self.slots[3]["path"]] = 2100.1
+        slots = self.build()
+        self.assertFalse(any(s.get("bonus") for s in slots))
+        self.assertEqual(slots[3]["end"] - slots[3]["start"], 2101)
+        self.files[self.slots[4]["path"]] = 2000
+        self.files[self.slots[0]["path"]] = 0
+        slots = self.build()
+        self.assertTrue(slots[-1]["idle"])
+        self.assertTrue(slots[0]["idle"])
+
+    def test_missing_slot_splits_group(self):
+        self.slots[1].update(path=None, status="No file match")
+        slots = self.build()
+        self.assertEqual(slots[2], self.slots[1])
+        self.assertEqual(slots[3]["start"], 3600)

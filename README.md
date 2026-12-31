@@ -69,7 +69,7 @@ Shared files additionally require the original Replay tag and directory, a match
 ## First version limits
 
 - Supports XMLTV timestamps with numeric offsets or UTC, explicit stop times, xmltv_ns or onscreen S01E02, and movies tagged Movie, Movies or Film. Missing or invalid times are skipped. Overlaps reject the refresh. Channel IDs accept letters, digits, underscores, dots, colons and dashes. Unmapped search requires a unique exact match on a single results page and movie year. Check numbering for remakes, specials and alternate episode orders.
-- Silo mode uses the first readable version under the mapped root. Combined episodes are skipped. Use ordinary single-file videos. The guide lists unavailable slots as Off air. Long files are cut at the next slot. Short files fall back to the station card. Reconnect after newly acquired media becomes available mid-slot.
+- Silo mode uses the first readable version under the mapped root. Combined episodes are skipped. Use ordinary single-file videos. The guide lists unavailable slots as Off air. Files with unknown runtimes or insufficient room before the next boundary are skipped. Reconnect after newly acquired media becomes available mid-slot.
 - Four concurrent streams maximum. Each viewer starts an FFmpeg software transcode to 960×540 H.264 with the first audio track as stereo AAC or silent fallback. No subtitles, HDR tone mapping, or commercial insertion. Slot transitions restart the encoder and may briefly interrupt playback.
 - Run tests with Python 3.13+, `python -m pip install -r requirements.txt` and `python -m unittest`. The tests use a local simulated Silo API. Live server interoperability still needs validation.
 
@@ -104,15 +104,26 @@ Failed downloads remain in acquisition history. Replay checks for later retries 
 
 ## Interactive guide and playback rules
 
-Open the guide at the service root. Select a programme for its original listing, substitute details, a short preview from the beginning of the file, or a one-time request for an eligible missing episode or movie. Requests require a verified provider ID. Search and availability filters show upcoming listings across the current guide. Coverage is based on scheduled slot duration, including any off-air tail after a short file.
+Open the guide at the service root. Select a programme for its original listing, substitute details, a short preview from the beginning of the file, or a one-time request for an eligible missing episode or movie. Requests require a verified provider ID. Search and availability filters show upcoming listings across the current guide. Coverage uses the playback timeline, with idle time counted separately from playable files.
 
-In file mode, select a channel name to set its fallback rule. By default a missing episode can use another local episode of the same series. The optional channel rule also allows reruns from that channel's matched listings of the same type and scheduled duration. Choose No substitute to disable substitutions. Unidentified and ambiguous listings use the selected filler. Playback returns to the guide at the slot boundary. The XMLTV export describes what plays. Substitutes never count as exact coverage or remove the original from request planning.
+In file mode, select a channel name to set its fallback rule. By default a missing episode can use another local episode of the same series. The optional channel rule also allows reruns from that channel's matched listings of the same type and scheduled duration. Choose No substitute to disable substitutions. Unidentified and ambiguous listings use the selected filler. The XMLTV export describes what plays. Substitutes never count as exact coverage or remove the original from request planning.
 
 Select channels in Settings. Configure the XMLTV URL and refresh interval in Providers. Preview and playback share the four-encoder limit.
 
+## Playback timing
+
+Choose a schedule under **Settings → Playback timing**. The stream, Replay guide and XMLTV export use the same timeline. Requests and retention still follow the source listings.
+
+- **Bonus episodes** (default) plays consecutive episodes back to back. After each airing, Replay checks the saved time against up to eight nearby local episodes of that series, preferring the same season and excluding scheduled files. It reserves time for the remaining programmes and starts the next show on schedule.
+- **Daily resync** carries unused time across series changes. Pick a local time and time zone (initially midnight UTC). Replay realigns at the first broadcast start at or after that time. Movies, missing programming and gaps also end a block.
+- **Back to back** keeps the show boundaries and skips bonus episodes.
+- **Original broadcast starts** keeps each programme at its listed start.
+
+Four 22-minute episodes in two hours can fit a fifth episode and leave ten minutes off air. Replay never requests bonus files or inserts ads. Block tails stay off air even when station clips are configured. Refreshing the guide keeps an active episode in place. Restarting the service rebuilds timing from the remaining listings.
+
 ## Broadcast filler
 
-Replay follows the configured XMLTV feed. Each broadcast time stays fixed, even when an episode is missing or ends early. Select a station name in the guide to choose the substitution rule and what fills any remaining time. Options include an off-air card, a station ID with the next playable title, and a rotation of local clips. Each selected clip can play once per break when it fits, with a one-second margin. The station ID fills any time left. An empty clip selection falls back to the station ID.
+Select a station name in the guide to choose substitutions and filler for unavailable programming. Options include an off-air card, a station ID with the next playable title, and a rotation of local clips. Each selected clip can play once per break when it fits, with a one-second margin. The station ID fills any time left. An empty clip selection falls back to the station ID.
 
 Mount approved clips read-only under DATA_DIR/filler (normally /app/data/filler). Open Settings → Broadcast filler to choose up to 40 shared clips or a separate selection for each station. Clear a station’s selection to inherit the shared clips. Save the per-channel rule from the guide. The next refresh applies changes. Filler never triggers a media request or changes the original schedule.
 

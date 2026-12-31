@@ -65,6 +65,16 @@ lookup.oninput=()=>{
 <div class="fields">{% for k,opts in options.items() %}<label>{{'TV shows' if k=='series' else 'Movies'}}<select name="{{k}}">{% for opt in opts %}<option value="{{opt}}" {{'disabled' if opt!="off" and not configured(opt)}} {{'selected' if cfg[k]==opt and (opt=='off' or configured(opt))}}>{{opt|capitalize}}</option>{% endfor %}</select></label>{% endfor %}</div>
 {% for provider,status in report.get('providers',{}).items() %}<div class="line"><b>{{provider|capitalize}}</b><small>{{status}}</small></div>{% endfor %}
 </div></section>
+<section class="setting"><div><h2>Playback timing</h2><p>Play full episodes back to back. Replay uses saved time for same-series bonus episodes when they fit. Short gaps stay off air.</p></div>
+<div><label>Schedule<select name="timing" id="timing">
+{% for value, title in [('bonus','Bonus episodes · resync at show changes'),('daily','Bonus episodes · daily resync'),('compact','Back to back · no bonus episodes'),('fixed','Original broadcast starts')] %}
+<option value="{{value}}" {{'selected' if cfg.timing==value}}>{{title}}</option>{% endfor %}</select></label>
+<div id="daily-sync" class="field-help" {{'hidden' if cfg.timing!='daily'}}>
+<label>Resync at<input type="time" name="resync_time" required value="{{cfg.resync_time}}"></label>
+<label>Time zone<select name="resync_zone">{% for zone in zones %}<option {{'selected' if zone==cfg.resync_zone}}>{{zone}}</option>{% endfor %}</select></label>
+<small>Shows may start early. Replay realigns at the first broadcast start at or after this local time. Movies and gaps also reset timing.</small>
+</div></div></section>
+<script>document.getElementById('timing').onchange=function(){document.getElementById('daily-sync').hidden=this.value!=='daily'}</script>
 <section class="setting"><div><h2>Request limits</h2><p>Set requests per UTC day to <strong>0</strong> for no daily limit. The storage limit still applies.</p></div><div>
 <div class="fields">{% for k,title in [('hours','Lookahead · hours'),('grace','Retention · hours'),('daily','Requests per UTC day'),('budget','Storage limit · GB')] %}<label>{{title}}<input name="{{k}}" type="number" required min="{{limits[k][0]}}" max="{{limits[k][1]}}" value="{{cfg[k]}}"></label>{% endfor %}</div>
 </div></section>
