@@ -68,10 +68,6 @@ header a {
   margin: 4px 0;
 }
 .brand {
-  font-size: 25px;
-  font-weight: 800;
-  letter-spacing: -0.9px;
-  color: white;
   margin: 0 0 34px;
   padding: 4px 12px;
 }
@@ -926,9 +922,9 @@ details label {
     font-size: 13px;
     white-space: nowrap;
   }
-  .brand {
-    font-size: 21px;
-    padding: 0;
+  .brand img {
+    width: 119px;
+    height: 35px;
   }
 }
 @media (max-width: 780px) {
@@ -954,12 +950,9 @@ details label {
     padding: 8px 10px;
     font-size: 12px;
   }
-  .brand {
-    font-size: 21px;
-    gap: 7px;
-  }
-  .brand svg {
-    width: 28px;
+  header .brand img {
+    width: 102px;
+    height: 30px;
   }
   h1 {
     font-size: 26px;

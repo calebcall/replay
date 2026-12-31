@@ -1,4 +1,9 @@
-# Replay
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/replay.png">
+    <img src="docs/brand/replay-on-light.png" alt="Replay" width="255" height="75">
+  </picture>
+</h1>
 
 Replay turns a broadcast TV schedule into live channels for [Silo](https://github.com/Silo-Server/silo-server). It reads an XMLTV guide, matches listings to your movies and episodes, and streams your files on a shared timeline. Everyone tuning in sees the same point in the program.
 

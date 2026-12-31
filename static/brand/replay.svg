@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 0 425 125" width="425" height="125" role="img" aria-label="Replay">
+  <title>Replay</title>
+  <defs>
+    <linearGradient id="blue" x2="0" y2="1">
+      <stop stop-color="#64B7FF"/>
+      <stop offset=".14" stop-color="#1487FE"/>
+      <stop offset=".8" stop-color="#0142FB"/>
+      <stop offset="1" stop-color="#002ADF"/>
+    </linearGradient>
+    <linearGradient id="red" x1=".15" y1=".15" x2=".65" y2=".95">
+      <stop stop-color="#FF537B"/>
+      <stop offset=".22" stop-color="#FF2358"/>
+      <stop offset=".72" stop-color="#F50B4F"/>
+      <stop offset="1" stop-color="#D9073F"/>
+    </linearGradient>
+    <linearGradient id="orange" x1=".18" y1=".1" x2=".47" y2="1">
+      <stop stop-color="#FFBA56"/>
+      <stop offset=".36" stop-color="#FF861A"/>
+      <stop offset=".86" stop-color="#FA7604"/>
+      <stop offset="1" stop-color="#E36000"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#blue)" fill-rule="evenodd" d="M11 15Q11 4 22 4H54C73 4 86 14 89 30Q90 34 86 36L15 76Q11 78 11 73ZM34 23Q34 17 39.2 20L60 31.5Q65.2 34.5 60 37.5L39.2 49.5Q34 52.5 34 46.5Z"/>
+  <path fill="url(#red)" d="M11 85Q11 82 14 80L86 40Q90 38 89 43Q87 58 72 66L22 94Q11 100 11 90Z"/>
+  <path fill="url(#orange)" d="M48 83L68 72Q71 70 74 73L91 90Q96 96 88 96H64Q60 96 57 93L48 86Q46 84 48 83Z"/>
+  <g transform="translate(90 4) scale(1.225)" fill="#fff" fill-rule="evenodd">
+    <path d="M33 19C50 19 61 31 61 48V52H21C22 59 27 63 34 63Q42 63 46 57L59 63Q52 76 33 76C16 76 4 64 4 47.5S16 19 33 19ZM21 42H45Q44 32 33 32Q24 32 21 42Z"/>
+    <path transform="translate(64)" d="M4 20H20V26Q26 19 37 19C52 19 62 31 62 47.5S52 76 37 76Q26 76 21 70V95H4ZM20.5 47.5C20.5 66 45 66 45 47.5S20.5 29 20.5 47.5Z"/>
+    <path transform="translate(128)" d="M4 0H21V75H4Z"/>
+    <path transform="translate(218 0) scale(-1 1)" d="M4 20H20V26Q26 19 37 19C52 19 62 31 62 47.5S52 76 37 76Q26 76 20 69V75H4ZM20.5 47.5C20.5 66 45 66 45 47.5S20.5 29 20.5 47.5Z"/>
+    <path transform="translate(216)" d="M1 20H19L31.5 55L44 20H62L40 77C34 93 25 99 7 95V81C16 83 20 82 23 75Z"/>
+  </g>
+</svg>
