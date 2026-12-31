@@ -324,12 +324,12 @@ def register(app):
                     303,
                 )
             report = manager.load(db, "report", {})
+            now = int(time.time())
             activity = (
-                history.page(db, report, request.args)
+                history.page(db, report, request.args, now)
                 if request.path != "/settings"
                 else {}
             )
-            now = int(time.time())
             ready = manager.cleanup_ready(cfg, report)
             for j in activity.get("jobs", []):
                 j["enabled"] = manager.cleanup_enabled(j["provider"])

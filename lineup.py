@@ -4,6 +4,7 @@ import io
 import json
 import os
 import re
+import time
 from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
@@ -13,6 +14,7 @@ import requests
 from defusedxml.ElementTree import iterparse
 
 import connections
+from naming import normalize
 
 env = os.environ
 DATA = Path(env.get("DATA_DIR", "data"))
@@ -220,6 +222,36 @@ def local_file(files):
             continue
 
 
+# Keep very broad provider searches bounded. A partial search cannot establish uniqueness.
+MAX_SEARCH_PAGES = 32
+
+
+def matching_season(detail, slot):
+    return next(
+        (
+            season
+            for season in detail["seasons"]
+            if season["season_number"] == slot["season"]
+            and 0 < slot["episode"] <= season["episode_count"]
+        ),
+        None,
+    )
+
+
+def possible_air_year(detail, season, year):
+    """XMLTV dates describe the episode, which can air after the season premiere."""
+    if not year:
+        return True
+
+    def date_year(date):
+        digits = (date or "")[:4]
+        return int(digits) if digits.isdigit() else None
+
+    start = date_year(season.get("air_date")) or detail.get("year")
+    end = date_year(detail.get("last_air_date"))
+    return (not start or start <= year) and (not end or year <= end)
+
+
 class Silo:
     def __init__(self):
         self.url = connections.get("SILO_URL", "").rstrip("/") + "/api/v2"
@@ -230,16 +262,72 @@ class Silo:
         if connections.get("PROFILE_ID"):
             self.session.headers["X-Profile-Id"] = connections.get("PROFILE_ID")
         self.cache = {}
+        self.next_lookup = 0
         mapping = Path(env.get("MAPPING", "config/mapping.json"))
         self.pins = json.loads(mapping.read_text()) if mapping.exists() else {}
 
     def get(self, route, **params):
         key = (route, tuple(params.items()))
         if key not in self.cache:
-            r = self.session.get(self.url + route, params=params, timeout=15)
+            # Catalog hits can return faster than Silo's default 20 requests/second.
+            for attempt in range(3):
+                delay = self.next_lookup - time.monotonic()
+                if delay > 0:
+                    time.sleep(delay)
+                self.next_lookup = time.monotonic() + 0.06
+                r = self.session.get(self.url + route, params=params, timeout=15)
+                if r.status_code != 429 or attempt == 2:
+                    break
+                retry = r.headers.get("Retry-After", str(2**attempt))
+                if not retry.isdigit() or int(retry) > 60:
+                    break
+                self.next_lookup = time.monotonic() + max(1, int(retry))
             r.raise_for_status()
             self.cache[key] = r.json()
         return self.cache[key]
+
+    def candidates(self, title, kind, year):
+        target = normalize(title)
+        if not target or (kind == "movie" and not year):
+            return set()
+        params = {"q": title, "media_type": kind}
+        page = self.get("/requests/search", **params)
+        pages = page["total_pages"]
+        if pages > MAX_SEARCH_PAGES:
+            return set()
+        ids = set()
+        for number in range(1, pages + 1):
+            if number > 1:
+                page = self.get("/requests/search", **params, page=number)
+            if page.get("page", number) != number or page["total_pages"] != pages:
+                return set()
+            for hit in page["results"]:
+                if hit["media_type"] != kind or normalize(hit["title"]) != target:
+                    continue
+                if kind == "movie" and hit.get("year") != year:
+                    continue
+                ids.add(hit["tmdb_id"])
+        return ids
+
+    def match(self, slot, ids):
+        kind = slot["kind"]
+        if kind == "movie" and len(ids) != 1:
+            return
+        match = None
+        for tid in sorted(ids):
+            detail = self.get(f"/requests/detail/{kind}/{tid}")
+            if detail["media_type"] != kind or detail["tmdb_id"] != tid:
+                return
+            if kind == "series":
+                season = matching_season(detail, slot)
+                if not season:
+                    continue
+                if len(ids) > 1 and not possible_air_year(detail, season, slot["year"]):
+                    continue
+            if match is not None:
+                return
+            match = detail
+        return match
 
     def resolve(self, s):
         kind, title, year = s["kind"], s["title"], s["year"]
@@ -247,34 +335,17 @@ class Silo:
             return
         label = f"movie:{title}:{year}" if kind == "movie" else f"series:{title}"
         pin = self.pins.get(label)
-        if pin:
-            tid = int(pin)
-        else:
-            if kind == "movie" and not year:
-                return
-            page = self.get("/requests/search", q=title, media_type=kind)
-            hits = [
-                x
-                for x in page["results"]
-                if x["media_type"] == kind
-                and x["title"].casefold() == title.casefold()
-                and (kind == "series" or x.get("year") == year)
-            ]
-            if len(hits) != 1 or page["total_pages"] > 1:
-                return
-            tid = hits[0]["tmdb_id"]
-        d = self.get(f"/requests/detail/{kind}/{tid}")
-        if d["media_type"] != kind or d["tmdb_id"] != tid:
+        ids = {int(pin)} if pin else self.candidates(title, kind, year)
+        d = self.match(s, ids)
+        if not d:
             return
-        s["tmdb"] = tid
+        tid = s["tmdb"] = d["tmdb_id"]
         item = quote(d.get("library_content_id", ""), safe="")
         missing = d["availability"] == "missing"
         req = d["request"]
         if kind == "series":
             num = s["season"]
-            season = next((x for x in d["seasons"] if x["season_number"] == num), None)
-            if not season or s["episode"] > season["episode_count"]:
-                return
+            season = matching_season(d, s)
             if item and season["availability"] != "missing":
                 episodes = self.get(f"/catalog/series/{item}/seasons/{num}/episodes")[
                     "items"

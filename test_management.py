@@ -189,6 +189,33 @@ class Management(TestCase):
         self.assertNotIn(b"Missing 01", missing)
         self.assertNotIn(b"Series 12", missing)
 
+    def test_request_summary_uses_the_utc_limit_across_filters(self):
+        http = signed_in()
+        start = m.utc_day_start(self.now)
+        self.db.executemany(
+            "INSERT INTO jobs(state,created) VALUES(?,?)",
+            [
+                ("Removed", start),
+                ("Pending", start),
+                ("Processing", start),
+                ("Managed", start - 1),
+                ("Failed", start - 1),
+                ("Review", start - 1),
+            ],
+        )
+        m.save(self.db, "config", dict(self.cfg, daily=2))
+        self.assertTrue(m.at_limit(self.db, m.settings(self.db), self.now))
+        html = http.get("/requests?view=deletions&q=absent").get_data(as_text=True)
+        self.assertIn("Total requests</small><strong>6</strong>", html)
+        self.assertIn("3 <span>out of 2</span>", html)
+        self.assertIn("In progress</small><strong>2</strong>", html)
+        self.assertIn("1 failed · 1 to review", html)
+        m.save(self.db, "config", dict(self.cfg, daily=0))
+        self.assertFalse(m.at_limit(self.db, m.settings(self.db), self.now))
+        self.assertIn(
+            b"3 <span>out of Unlimited</span>", http.get("/requests?view=missing").data
+        )
+
     def test_grouping(self):
         slots = [self.slot, dict(self.slot, episode=7), self.slot]
         self.assertEqual(len(m.plan(slots, self.cfg)), 2)

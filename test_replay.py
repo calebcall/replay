@@ -3,7 +3,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from xml.etree import ElementTree as ET
 
 from flask import Flask, request
@@ -121,6 +121,137 @@ class TestReplay(unittest.TestCase):
         lineup.Silo().resolve(self.slot)
         self.assertEqual(self.slot["status"], "Check mount")
         self.assertNotIn("body", self.slot)
+
+    def test_silo_media_root_translates_only_inside_the_mount(self):
+        with patch.dict(lineup.env, SILO_MEDIA_ROOT="/mnt/library"):
+
+            def mapped(path):
+                return lineup.local_file([{"file_path": path}])
+
+            self.assertEqual(
+                mapped("/mnt/library/show.mp4"), str(lineup.ROOT / "show.mp4")
+            )
+            self.assertIsNone(mapped("/other/library/show.mp4"))
+            self.assertIsNone(mapped("/mnt/library/../../etc/passwd"))
+
+    def search_pages(self, pages, details):
+        def get(route, **params):
+            if route == "/requests/search":
+                page = params.get("page", 1)
+                return {
+                    "page": page,
+                    "total_pages": len(pages),
+                    "results": pages[page - 1],
+                }
+            return details[int(route.split("/")[-1])]
+
+        self.client.get = get
+
+    def series(self, tid, first, count=24):
+        return {
+            "media_type": "series",
+            "tmdb_id": tid,
+            "availability": "missing",
+            "request": {"requestable": True},
+            "last_air_date": f"{first + 1}-05-01",
+            "seasons": [
+                {
+                    "season_number": 2,
+                    "episode_count": count,
+                    "availability": "missing",
+                    "requested": False,
+                    "air_date": f"{first}-09-01",
+                }
+            ],
+        }
+
+    def test_later_pages_and_air_year_resolve_namesakes(self):
+        hits = [
+            {"title": "Friends", "year": y, "tmdb_id": i, "media_type": "series"}
+            for i, y in enumerate([1979, 1994, 2021], 1)
+        ]
+        details = {
+            1: self.series(1, 1980),
+            2: self.series(2, 1995),
+            3: self.series(3, 2022),
+        }
+        self.search_pages([[hits[0]], [hits[1], hits[2]], [hits[1]]], details)
+        slot = dict(self.slot, title="Friends", season=2, episode=10, year=1996)
+        self.client.resolve(slot)
+        self.assertEqual((slot["status"], slot["tmdb"]), ("Proposed", 2))
+
+    def test_same_title_different_episode_counts_and_true_ambiguity(self):
+        hits = [
+            {"title": "The Office", "tmdb_id": i, "media_type": "series"}
+            for i in (1, 2)
+        ]
+        self.search_pages(
+            [[hits[0]], [hits[1]]],
+            {1: self.series(1, 2002, 6), 2: self.series(2, 2005)},
+        )
+        slot = dict(self.slot, title="The Office", season=2, episode=7)
+        self.client.resolve(slot)
+        self.assertEqual(slot["tmdb"], 2)
+        ambiguous = dict(self.slot, title="The Office", season=2, episode=5)
+        self.client.resolve(ambiguous)
+        self.assertEqual(ambiguous["status"], "Unmatched")
+        self.assertNotIn("tmdb", ambiguous)
+
+    def test_paginated_movie_requires_exact_year_and_unique_id(self):
+        movie = {
+            "title": "The Hangover",
+            "tmdb_id": 1,
+            "media_type": "movie",
+            "year": 2009,
+        }
+        pages = [[dict(movie, year=1989, tmdb_id=2)], [movie]]
+        self.search_pages(
+            pages,
+            {1: dict(movie, availability="missing", request={"requestable": True})},
+        )
+        slot = dict(
+            self.slot,
+            title="The Hangover!",
+            kind="movie",
+            year=2009,
+            season=0,
+            episode=0,
+        )
+        self.client.resolve(slot)
+        self.assertEqual(slot["tmdb"], 1)
+        pages.append([dict(movie, tmdb_id=3)])
+        other = dict(slot, status="Unmatched")
+        self.client.resolve(other)
+        self.assertEqual(other["status"], "Unmatched")
+
+    def test_incomplete_search_does_not_pick_first_title(self):
+        hit = {"title": "Example", "tmdb_id": 42, "media_type": "series"}
+        self.client.get = Mock(
+            return_value={"results": [hit], "total_pages": 2, "page": 1}
+        )
+        self.client.resolve(self.slot)
+        self.assertEqual(self.slot["status"], "Unmatched")
+        self.client.get.return_value["total_pages"] = lineup.MAX_SEARCH_PAGES + 1
+        self.client.resolve(self.slot)
+        self.assertNotIn("tmdb", self.slot)
+
+    def test_rate_limit_waits_and_caches_success(self):
+        limited = Mock(status_code=429, headers={"Retry-After": "3"})
+        success = Mock(status_code=200)
+        success.json.return_value = {"results": []}
+        with (
+            patch.object(
+                self.client.session, "get", side_effect=[limited, success]
+            ) as get,
+            patch("lineup.time.monotonic", return_value=100),
+            patch("lineup.time.sleep") as wait,
+        ):
+            for _ in range(2):
+                self.assertEqual(
+                    self.client.get("/requests/search", q="Example"), {"results": []}
+                )
+            wait.assert_called_once_with(3)
+            self.assertEqual(get.call_count, 2)
 
     def test_requests(self):
         s = dict(self.slot, episode=2)

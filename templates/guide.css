@@ -780,6 +780,18 @@ dialog form {
   font-weight: 750;
   margin: 4px 0;
 }
+.stat small {
+  font-size: 13px;
+  font-weight: 600;
+}
+.stat strong span {
+  margin-inline-start: 3px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: normal;
+  color: var(--quiet);
+  white-space: nowrap;
+}
 .admin label {
   display: block;
   margin: 0;
@@ -972,6 +984,9 @@ details label {
   }
   .stat {
     padding: 0 12px;
+  }
+  .stat:nth-child(odd) {
+    border-left: 0;
   }
   .stat strong {
     font-size: 19px;

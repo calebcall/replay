@@ -778,11 +778,15 @@ def request_once(db, key, tid):
         raise providers.Hold("Already requested, settings changed or limit reached")
 
 
+def utc_day_start(now):
+    return now // 86400 * 86400
+
+
 def at_limit(db, cfg, now):
     if (
         cfg["daily"]
         and db.execute(
-            "SELECT count(*) FROM jobs WHERE created>=?", (now // 86400 * 86400,)
+            "SELECT count(*) FROM jobs WHERE created>=?", (utc_day_start(now),)
         ).fetchone()[0]
         >= cfg["daily"]
     ):

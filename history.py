@@ -8,12 +8,21 @@ PAGE_SIZE = 10
 VIEWS = ("acquisitions", "deletions", "missing")
 
 
-def page(db, report, args):
-    summary = db.execute("""SELECT
+def page(db, report, args, now):
+    summary = db.execute(
+        """SELECT
+        count(*) AS lifetime,
+        count(*) FILTER (WHERE created >= ?) AS today,
+        count(*) FILTER (WHERE state IN ('Pending', 'Submitted', 'Awaiting approval',
+            'Approved', 'Processing', 'Partially available')) AS pending,
+        count(*) FILTER (WHERE state IN ('Failed', 'Request failed')) AS failed,
+        count(*) FILTER (WHERE state IN ('Review', 'Check Seerr')) AS review,
         count(*) FILTER (WHERE state != 'Removed') AS acquisitions,
         count(*) FILTER (WHERE state = 'Removed') AS deletions,
         count(*) FILTER (WHERE reason = 'Would remove') AS candidates,
-        coalesce(sum(size), 0) AS used FROM jobs""").fetchone()
+        coalesce(sum(size), 0) AS used FROM jobs""",
+        (manager.utc_day_start(now),),
+    ).fetchone()
     proposals = report.get("proposals", [])
     counts = dict(
         acquisitions=summary["acquisitions"],
@@ -62,8 +71,7 @@ def page(db, report, args):
         query=query,
         jobs=jobs,
         visible=visible,
-        used=summary["used"],
-        candidates=summary["candidates"],
+        stats=summary,
         total=total,
         first=offset + 1 if total else 0,
         last=min(offset + PAGE_SIZE, total),

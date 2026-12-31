@@ -6,16 +6,16 @@
 <main class="admin {{'preferences' if page=='settings'}}">
 {% if page=='settings' %}{% include 'settings-nav.html' %}{% else %}
 <div class="heading"><div><h1>Requests</h1>
-<small>Automatic requests {{'on' if auto else 'off'}} · Cleanup {{'includes shared files' if cleanup=='verified' else 'dedicated only' if cleanup=='true' else 'dry run'}}</small></div>
+<small>Automatic requests {{'on' if auto else 'off'}} · Cleanup {{'includes shared files' if cleanup=='verified' else 'dedicated only' if cleanup=='true' else 'dry run'}} · Last guide check <time data-t="{{report.failed_at or report.updated}}"></time></small></div>
 <a class="action" href="./settings#requests">Request settings</a></div>
 {% endif %}
 {% if cfg.get('silo_source') and report.get('silo_source')==cfg.silo_source and report.channel_error %}<p role="alert">{{report.channel_error}}</p>{% endif %}
 {% if page=='requests' %}
-<div class="stats">
-<div class="stat"><small>Missing groups</small><strong>{{report.proposals|default([])|length}}</strong>{{cfg.hours}} hour lookahead</div>
-<div class="stat"><small>Managed storage</small><strong>{{'%.2f'|format(used/1e9)}} GB</strong>{{cfg.budget}} GB soft limit</div>
-<div class="stat"><small>Cleanup candidates</small><strong>{{candidates}}</strong>{{cfg.grace}} hour grace period</div>
-<div class="stat"><small>Last guide check</small><strong>{{'Complete' if cleanup_ready else 'On hold'}}</strong><time data-t="{{report.failed_at or report.updated}}"></time></div>
+<div class="stats" role="group" aria-label="Request summary">
+<div class="stat"><small>Total requests</small><strong>{{stats.lifetime}}</strong>{{counts.deletions}} removed</div>
+<div class="stat"><small>Requests today</small><strong>{{stats.today}} <span>out of {{cfg.daily or 'Unlimited'}}</span></strong>Resets at 00:00 UTC</div>
+<div class="stat"><small>In progress</small><strong>{{stats.pending}}</strong>{{stats.failed}} failed · {{stats.review}} to review</div>
+<div class="stat"><small>Managed storage</small><strong>{{'%.2f'|format(stats.used/1e9)}} GB <span>of {{cfg.budget}} GB</span></strong>{{stats.candidates}} cleanup candidate{{'s' if stats.candidates != 1}}</div>
 </div>
 {% if not cleanup_ready %}<p role="status"><strong>Cleanup paused.</strong> {{report.problem or ('Every selected channel needs continuous guide coverage for the full lookahead.' if cfg.channels else 'Add channels in Settings to resume guide checks.')}}</p>{% endif %}
 {% if missing_channels %}<p role="alert">{{missing_channels|length}} selected channel IDs are missing from this guide. <a href="./settings#channels-section">Review channels</a></p>{% endif %}
@@ -85,7 +85,7 @@ if(cleanupForm){
 <small>{% if j.removed_at %}Deleted <time data-t="{{j.removed_at}}"></time>{% else %}Deletion time unavailable{% endif %}</small></div>
 {% endfor %}
 {% else %}
-<p>Repeated airings are grouped. Check each title before submitting a request.</p>
+<p>Missing media in the next {{cfg.hours}} hours. Repeated airings are grouped. Check each title before submitting a request.</p>
 <div id="missing">
 {% for j in visible %}<div class="line"><div>{{j.title}} {% if j.season %}<b>S{{j.season}}{{' E'~j.episode if j.episode}}</b>{% else %}{{j.year}}{% endif %}<br><small>Next slot · <time data-t="{{j.start}}"></time></small></div>{% set arr=j.provider in ['sonarr','radarr'] %}
 <em>{{'Provider off' if j.provider=='off' else j.provider|capitalize~' · '~('Mapped' if j.external else 'Matched' if j.matched else 'Choose match' if j.found else 'No match' if j.found is defined else 'Search by title' if arr else 'Needs TMDB ID')}}</em>
