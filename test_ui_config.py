@@ -422,6 +422,58 @@ class ConfigTests(TestCase):
             self.assertEqual(cfg["hours"], 72)
             self.assertEqual(cfg["resync_time"], "02:30")
 
+    def test_picker_adds_only_selected_channels_and_queues_refresh(self):
+        integrations.restore()
+        c = signed_in()
+        self.enterContext(patch.object(app, "catalog", {"a": "A", "b": "B", "c": "C"}))
+        wake = self.enterContext(patch.object(app.controls, "wake"))
+        with closing(manager.connect()) as db:
+            manager.save(
+                db, "config", dict(channels=["b"], silo_source="tv", silo_guide="guide")
+            )
+        form = dict(
+            csrf=token(c),
+            original_channels="b",
+            channel_id=["c", "a", "c"],
+            request_channel="c",
+            silo_source="",
+            guide_source="",
+            clean_removed="1",
+        )
+        response = c.post("/channels/add", data=form)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["channels"], ["a", "b", "c"])
+        wake.set.assert_called_once()
+        with closing(manager.connect()) as db:
+            cfg = manager.settings(db)
+            self.assertEqual(cfg["channels"], ["a", "b", "c"])
+            self.assertEqual(cfg["request_channels"], ["b"])
+            self.assertEqual(cfg["silo_source"], "tv")
+            self.assertEqual(cfg["silo_guide"], "guide")
+        self.assertIn(
+            b'name="original_channels" value="a, b, c"', c.get("/settings").data
+        )
+        self.assertEqual(c.post("/channels/add", data=form).status_code, 409)
+        wake.set.assert_called_once()
+
+    def test_picker_validates_entire_selection_before_adding(self):
+        integrations.restore()
+        c = signed_in()
+        self.enterContext(patch.object(app, "catalog", {"a": "A", "x,y": "Invalid"}))
+        wake = self.enterContext(patch.object(app.controls, "wake"))
+        form = dict(original_channels="", channel_id="a")
+        self.assertEqual(c.post("/channels/add", data=form).status_code, 403)
+        form["csrf"] = token(c)
+        for ids in ([], ["a", "missing"], ["a", "x,y"]):
+            invalid = dict(form, channel_id=ids)
+            self.assertEqual(c.post("/channels/add", data=invalid).status_code, 400)
+        wake.set.assert_not_called()
+        self.assertEqual(c.post("/channels/add", data=form).status_code, 200)
+        with closing(manager.connect()) as db:
+            cfg = manager.settings(db)
+            self.assertEqual(cfg["channels"], ["a"])
+            self.assertEqual(cfg["request_channels"], [])
+
     def test_channel_picker(self):
         integrations.restore()
         c = signed_in()

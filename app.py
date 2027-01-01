@@ -10,7 +10,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 import requests
-from flask import Flask, Response, abort, render_template
+from flask import Flask, Response, abort, render_template, request
 from waitress import serve
 
 import access
@@ -330,6 +330,37 @@ def home():
 @app.get("/catalog.json")
 def channels():
     return catalog
+
+
+@app.post("/channels/add")
+def add_channels():
+    """Merge picker choices without submitting other edits on the Channels tab."""
+    ids = set(request.form.getlist("channel_id"))
+    with integrations.lock, closing(manager.connect()) as db:
+        cfg = manager.settings(db)
+        saved = cfg["channels"]
+        if connections.stale() or request.form.get("original_channels") != ", ".join(
+            saved
+        ):
+            abort(409)
+        if not ids or any(
+            not key.strip() or "," in key or key not in catalog for key in ids
+        ):
+            abort(400)
+        if ids.issubset(saved):
+            return {"channels": saved}
+        new = dict(
+            cfg,
+            channels=sorted(ids.union(saved)),
+            # Older lineups implicitly allowed requests for every saved channel.
+            request_channels=cfg.get("request_channels", saved),
+        )
+        try:
+            manager.save_channels(db, cfg, new, False, int(time.time()))
+        except ValueError:
+            abort(409)
+    controls.wake.set()
+    return {"channels": new["channels"]}
 
 
 def channel_key(route):

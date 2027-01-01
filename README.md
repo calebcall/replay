@@ -101,7 +101,7 @@ Replay has successfully read schedules and recognized episode or movie metadata 
 ### 5. Choose a channel
 
 1. Open **Settings → Channels → Add channels**. Browse or search by station name or XMLTV ID.
-2. Check the stations you want, choose **Add selected**, then **Save channels**.
+2. Check the stations you want and choose **Add selected**. Replay saves the stations immediately and queues a guide refresh.
 3. Open **TV guide**. Select a matched listing to preview it. The first refresh can take several minutes while Replay measures file runtimes. The page shows its progress and updates when the guide is ready.
 
 ![Choosing Cinema channels from the XMLTV guide](docs/images/channels.png)
@@ -114,7 +114,7 @@ In Replay, select **Connect to Silo** and copy the two URLs. Add them to Silo’
 
 For LAN addresses, enable **Allow private network addresses** on both sources. Refresh the sources, match channels by ID, grant the intended profiles access, and tune in. The default setup does not require a Silo API key.
 
-For [automatic guide sync](docs/configuration.md#sync-replays-guide-to-silo), save your API key under **Settings → Connections → Silo**. In **Settings → Channels**, select the XMLTV source that reads Replay’s `guide.xml` and choose **Save channels**. Replay will ask Silo to refresh listings after each guide build.
+For [automatic guide sync](docs/configuration.md#sync-replays-guide-to-silo), save your API key under **Settings → Connections → Silo**. In **Settings → Channels**, select the XMLTV source that reads Replay’s `guide.xml` and choose **Save changes**. Replay will ask Silo to refresh listings after each guide build.
 
 ## Customize playback
 

@@ -1,6 +1,8 @@
 const byId = id => document.getElementById(id);
-const original = {{cfg.channels|tojson}}, selected = new Set(original);
-const allowed = new Set({{cfg.get('request_channels', cfg.channels)|tojson}});
+let original = {{cfg.channels|tojson}};
+const selected = new Set(original);
+const savedAllowed = new Set({{cfg.get('request_channels', cfg.channels)|tojson}});
+const allowed = new Set(savedAllowed);
 const missing = new Set({{missing_channels|list|tojson}});
 const manual = byId('manual-channels'), filter = byId('filter-lineup');
 const removal = byId('removal-options'), clean = removal.querySelector('input');
@@ -9,6 +11,8 @@ const savedSource = {{cfg.get('silo_source','')|tojson}}, lastSource = {{report.
 const lastEnabled = new Set({{report.get('request_channels',[])|tojson}});
 const picker = byId('channel-picker'), search = byId('find'), results = byId('channel-results');
 const add = byId('add-selection'), pending = new Set();
+const cancel = byId('cancel-picker'), pickerError = byId('picker-error');
+const save = filter.form.querySelector('.save');
 let loading = false, catalog = new Map(), catalogMessage = 'Loading guide…';
 
 function element(tag, text) {
@@ -36,7 +40,14 @@ function filterLineup() {
   byId('channel-count').textContent = term ? visible+' of '+selected.size : selected.size;
   const empty = byId('empty-lineup');
   empty.hidden = visible > 0;
-  empty.textContent = selected.size ? 'No selected channels match your search.' : original.length ? 'All channels removed. Save to clear your lineup, or add channels to replace it.' : 'Add a channel to start your lineup.';
+  empty.textContent = selected.size ? 'No selected channels match your search.' : original.length ? 'All channels marked for removal. Save changes to clear your lineup.' : 'Add a channel to start your lineup.';
+}
+function updateSave() {
+  const guide = byId('guide-source');
+  const dirty = sourceSelect.value !== savedSource ||
+    (guide && guide.value !== guide.form.elements.original_guide.value) ||
+    original.some(id => !selected.has(id) || allowed.has(id) !== savedAllowed.has(id));
+  save.hidden = save.querySelector('button').disabled = !dirty;
 }
 function renderLineup() {
   const follow = !!sourceSelect.value;
@@ -64,6 +75,7 @@ function renderLineup() {
     check.onchange = () => {
       if (check.checked) allowed.add(id); else allowed.delete(id);
       update();
+      updateSave();
     };
     update();
     if (follow) label.append(station(id)); else label.append(check, station(id));
@@ -72,7 +84,6 @@ function renderLineup() {
     remove.setAttribute('aria-label','Remove '+id);
     remove.onclick = () => {
       selected.delete(id);
-      allowed.delete(id);
       renderLineup();
       filter.focus();
     };
@@ -86,7 +97,7 @@ function renderLineup() {
   removal.dataset.scope = scope;
   removal.hidden = clean.disabled = !removed.length;
   byId('clear-channels').disabled = selected.size > 0;
-  filter.form.querySelector('.save button').disabled = !selected.size && !original.length && !byId('guide-source');
+  updateSave();
   filterLineup();
 }
 filter.oninput = filterLineup;
@@ -132,6 +143,7 @@ function browse() {
 }
 byId('browse-channels').onclick = () => {
   pending.clear();
+  pickerError.hidden = true;
   search.value = '';
   updateSelection();
   browse();
@@ -139,12 +151,53 @@ byId('browse-channels').onclick = () => {
   if (!catalog.size) loadCatalog();
 };
 search.oninput = browse;
-byId('cancel-picker').onclick = () => picker.close();
-add.onclick = () => {
+cancel.onclick = () => picker.close();
+picker.oncancel = event => { if (cancel.disabled) event.preventDefault(); };
+add.onclick = async () => {
+  if (!pending.size || add.disabled) return;
+  const form = filter.form.elements;
+  const data = new FormData();
+  data.set('csrf', form.csrf.value);
+  data.set('original_channels', form.original_channels.value);
+  for (const id of pending) data.append('channel_id', id);
+  pickerError.hidden = true;
+  add.disabled = cancel.disabled = search.disabled = results.inert = true;
+  showBusy(add, true);
+  let saved;
+  try {
+    const response = await fetch('./channels/add', {method: 'POST', body: data});
+    if (!response.ok || response.redirected) {
+      pickerError.textContent = response.status === 409 ? 'Settings changed. Reload before adding channels.'
+        : response.status === 400 ? 'Some selections are unavailable. Reload to check the guide.'
+        : response.status === 403 || response.redirected ? 'Session expired. Reload and sign in again.'
+        : 'Couldn’t add channels. Try again.';
+      pickerError.hidden = false;
+      return;
+    }
+    saved = (await response.json()).channels;
+  } catch {
+    pickerError.textContent = 'Couldn’t confirm the save. Reload to check your lineup.';
+    pickerError.hidden = false;
+    return;
+  } finally {
+    showBusy(add, false);
+    cancel.disabled = search.disabled = results.inert = false;
+    updateSelection();
+  }
+  const scope = document.querySelector('#filler select[name="scope"]');
+  const previous = new Set(original);
+  const added = saved.filter(id => !previous.has(id));
+  for (const id of added) scope?.add(new Option(id, id));
+  original = saved;
+  form.original_channels.value = saved.join(', ');
   for (const id of pending) selected.add(id);
   filter.value = '';
   renderLineup();
   picker.close();
+  if (added.length) {
+    notifyUser((added.length === 1 ? 'Channel added.' : added.length+' channels added.')+' Guide refresh queued.');
+    followBuild();
+  } else notifyUser('Channel removal canceled.');
 };
 filter.form.addEventListener('keydown', event => {
   if (event.key === 'Enter' && event.target.type === 'search') event.preventDefault();
@@ -171,6 +224,7 @@ const guide = byId('guide-source'), guideHint = byId('guide-hint');
 const savedGuide = guide.form.elements.original_guide.value;
 const syncButton = byId('sync-guide'), syncResult = byId('sync-result');
 function guideChanged() {
+  updateSave();
   if (syncButton) syncButton.hidden = syncResult.hidden = guide.value !== savedGuide;
 }
 guide.onchange = guideChanged;
