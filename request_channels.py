@@ -51,14 +51,14 @@ def playlist_ids(client, source):
         params["cursor"] = cursor
 
 
-def selection(cfg):
+def selection(cfg, client=None):
     channels = set(cfg["channels"])
     source = cfg.get("silo_source")
     if not source:
         # On upgrade, retain only the lineup already saved before the first edit.
         return channels.intersection(cfg.get("request_channels", channels)), ""
     try:
-        present, enabled = playlist_ids(Silo(), source)
+        present, enabled = playlist_ids(client or Silo(), source)
         if channels and not channels.intersection(present):
             return set(), (
                 "Silo is connected, but the selected playlist has no matching channel IDs. "

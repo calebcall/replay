@@ -24,6 +24,56 @@ class ConfigTests(TestCase):
         self.enterContext(patch.object(manager, "DATA", self.root))
         self.enterContext(patch.dict(os.environ, {}, clear=True))
 
+    def test_playlist_preview_reads_current_channels_without_admin_changes(self):
+        integrations.restore()
+        client = signed_in()
+        self.assertEqual(client.get("/silo-playlists.json").status_code, 400)
+        connections.current.update(SILO_URL="http://silo", SILO_KEY="secret")
+        report = dict(silo_source="", request_channels=[], scan_valid=False)
+        with closing(manager.connect()) as db:
+            manager.save(db, "config", dict(channels=["tbs", "amc"], silo_source="tv"))
+            manager.save(db, "report", report)
+        tbs = dict(guide_id="tbs", present=True, enabled=True)
+        channels = dict(
+            items=[
+                tbs,
+                dict(tbs, guide_id="amc", enabled=False),
+                dict(tbs, guide_id="other"),
+            ],
+            page=dict(has_more=False),
+        )
+        sources = dict(
+            items=[dict(id="tv", name="Replay", kind="playlist", enabled=True)]
+        )
+
+        def read(route, **params):
+            if route == "/admin/tv/sources":
+                return sources
+            self.assertEqual(route, "/admin/tv/sources/tv/channels")
+            return channels
+
+        with (
+            patch("lineup.Silo.get", side_effect=read),
+            patch.object(app.controls.wake, "set") as wake,
+            patch.object(manager, "automatic") as auto,
+        ):
+            response = client.get("/silo-playlists.json")
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            self.assertEqual(response.json["source"], "tv")
+            self.assertEqual(response.json["eligible"], ["tbs"])
+            self.assertEqual(response.json["error"], "")
+            tbs["enabled"] = False
+            self.assertEqual(client.get("/silo-playlists.json").json["eligible"], [])
+            tbs["enabled"] = True
+            channels["matching"] = 5
+            failed = client.get("/silo-playlists.json").json
+            self.assertTrue(failed["error"])
+            self.assertEqual(failed["eligible"], [])
+            wake.assert_not_called()
+            auto.assert_not_called()
+        with closing(manager.connect()) as db:
+            self.assertEqual(manager.load(db, "report", {}), report)
+
     def test_unconfigured_lineup_is_empty(self):
         integrations.restore()
         client = signed_in()

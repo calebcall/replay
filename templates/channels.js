@@ -7,8 +7,8 @@ const missing = new Set({{missing_channels|list|tojson}});
 const manual = byId('manual-channels'), filter = byId('filter-lineup');
 const removal = byId('removal-options'), clean = removal.querySelector('input');
 const sourceSelect = byId('silo-source'), playlistStatus = byId('playlist-status');
-const savedSource = {{cfg.get('silo_source','')|tojson}}, lastSource = {{report.get('silo_source','')|tojson}};
-const lastEnabled = new Set({{report.get('request_channels',[])|tojson}});
+const savedSource = {{cfg.get('silo_source','')|tojson}};
+let enabled = null, playlistError = '';
 const picker = byId('channel-picker'), search = byId('find'), results = byId('channel-results');
 const add = byId('add-selection'), pending = new Set();
 const cancel = byId('cancel-picker'), pickerError = byId('picker-error');
@@ -49,12 +49,25 @@ function updateSave() {
     original.some(id => !selected.has(id) || allowed.has(id) !== savedAllowed.has(id));
   save.hidden = save.querySelector('button').disabled = !dirty;
 }
+function updateEligibility() {
+  const follow = !!sourceSelect.value;
+  const unsaved = sourceSelect.value !== savedSource;
+  const summary = byId('silo-summary');
+  byId('channel-instructions').hidden = follow;
+  summary.hidden = !follow;
+  playlistStatus.hidden = follow || !playlistStatus.textContent;
+  if (!follow) return;
+  summary.textContent = unsaved ? 'Save changes to follow this playlist.'
+    : playlistError || (enabled ? 'Showing enabled channels from Silo. Replay checks again at each guide refresh.'
+      : 'Checking enabled channels in Silo…');
+  for (const row of manual.children) {
+    row.querySelector(':scope > small').textContent = unsaved ? 'Unsaved'
+      : playlistError ? 'Unavailable' : !enabled ? 'Checking…'
+      : enabled.has(row.dataset.id) ? 'Eligible' : 'Preview';
+  }
+}
 function renderLineup() {
   const follow = !!sourceSelect.value;
-  const current = sourceSelect.value === savedSource && savedSource === lastSource;
-  byId('channel-instructions').hidden = follow;
-  byId('silo-summary').hidden = !follow;
-  byId('silo-summary').textContent = current ? 'Based on the last guide refresh.' : 'Save to check the playlist on the next guide refresh.';
   manual.replaceChildren();
   for (const id of selected) {
     const row = document.createElement('div');
@@ -69,8 +82,7 @@ function renderLineup() {
     check.setAttribute('aria-label','Allow automatic requests for '+id);
     const status = document.createElement('small');
     function update() {
-      const eligible = follow ? current && lastEnabled.has(id) : check.checked;
-      status.textContent = follow && !current ? 'Pending' : eligible ? 'Eligible' : 'Preview';
+      status.textContent = check.checked ? 'Eligible' : 'Preview';
     }
     check.onchange = () => {
       if (check.checked) allowed.add(id); else allowed.delete(id);
@@ -98,6 +110,7 @@ function renderLineup() {
   removal.hidden = clean.disabled = !removed.length;
   byId('clear-channels').disabled = selected.size > 0;
   updateSave();
+  updateEligibility();
   filterLineup();
 }
 filter.oninput = filterLineup;
@@ -268,21 +281,43 @@ if (syncButton) syncButton.onclick = async () => {
     syncButton.disabled = false;
   }
 };
-(async()=>{
- try{
-  const response=await fetch('./silo-playlists.json');
-  if(!response.ok)throw Error();
-  const {items}=await response.json();
-  for(const item of items){
-   const option=item.id===savedSource?sourceSelect.options[1]:new Option();
-   option.textContent='Silo · '+item.name+(item.enabled?'':' (disabled)');
-   option.value=item.id;
-   option.disabled=!item.enabled && item.id!==savedSource;
-   if(item.id!==savedSource)sourceSelect.add(option);
+let checking = false;
+async function checkPlaylist() {
+  if (checking || document.hidden || filter.closest('[data-panel]').hidden) return;
+  checking = true;
+  try {
+    const response = await fetch('./silo-playlists.json');
+    if (!response.ok) throw Error();
+    const {items, source, eligible, error} = await response.json();
+    for (const item of items) {
+      let option = [...sourceSelect.options].find(o => o.value === item.id);
+      if (!option) {
+        option = new Option('', item.id);
+        sourceSelect.add(option);
+      }
+      option.textContent = 'Silo · '+item.name+(item.enabled ? '' : ' (disabled)');
+      option.disabled = !item.enabled && item.id !== savedSource;
+    }
+    byId('playlist-choice').hidden = !savedSource && !sourceSelect.value && !items.some(item => item.enabled);
+    playlistStatus.textContent = byId('playlist-choice').hidden ? ''
+      : 'Choose a Silo playlist to follow its enabled channels at each guide refresh.';
+    enabled = new Set(eligible);
+    playlistError = source === savedSource ? error : 'The saved playlist changed. Reload to see the current selection.';
+  } catch {
+    enabled = null;
+    playlistStatus.textContent = playlistError = 'Unable to read Silo playlists. Check the connection and TV permissions.';
+  } finally {
+    checking = false;
+    updateEligibility();
   }
-  byId('playlist-choice').hidden = !savedSource && !items.some(item=>item.enabled);
-  playlistStatus.hidden = byId('playlist-choice').hidden;
-  playlistStatus.textContent=items.length?'Choose a Silo playlist to follow its enabled channels at each guide refresh. Keep new channels disabled in Silo to preview them first.':'No Silo playlists found.';
- }catch{playlistStatus.hidden=false;playlistStatus.textContent='Unable to read Silo playlists. Check that the Silo key has TV administrator access.'}
-})();
+}
+document.addEventListener('DOMContentLoaded', () => {
+  checkPlaylist();
+  addEventListener('hashchange', checkPlaylist);
+  addEventListener('guide-updated', checkPlaylist);
+  document.addEventListener('visibilitychange', checkPlaylist);
+});
+{% else %}
+playlistError = 'Connect Silo to check the saved playlist.';
+updateEligibility();
 {% endif %}

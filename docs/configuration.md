@@ -92,6 +92,8 @@ In **Settings → Channels**, **Add selected** saves new stations immediately. U
 - Manual selection requires no Silo key. Check the stations that can trigger downloads. New stations start unchecked. Existing installations keep their previously selected lineup eligible on upgrade.
 - **Silo** follows one playlist. Save a Silo connection under Settings → Connections with access to read the TV admin source and channel lists. A refresh-only key cannot read those lists. Select the playlist that imports Replay’s M3U and save. In Silo, set new channels to start disabled if you want to preview them first.
 
+**Settings → Channels** checks the saved playlist when you open the tab, return to Replay, or finish refreshing the guide. **Eligible** means the channel qualifies for automatic requests. Checking the playlist does not start downloads.
+
 On each Replay guide refresh, only present, enabled channels in the enabled playlist qualify. Replay matches exact guide IDs, even if you rename a channel. If Silo is unavailable or the list is incomplete, automatic requests pause. Refresh Silo’s playlist after adding channels, then refresh Replay to pick up changes immediately. Disabling a channel stops new automatic requests on the next refresh and leaves existing downloads and retention rules alone.
 
 ### Request activity

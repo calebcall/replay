@@ -41,13 +41,21 @@ def register(app):
     def silo_playlists():
         if not integrations.configured("silo"):
             abort(400)
+        with closing(manager.connect()) as db:
+            cfg = manager.settings(db)
         try:
+            client = Silo()
+            sources = request_channels.playlists(client)
+            eligible, error = request_channels.selection(cfg, client)
             return (
                 {
+                    "source": cfg.get("silo_source", ""),
+                    "eligible": sorted(eligible),
+                    "error": error,
                     "items": [
                         {"id": key, "name": row["name"], "enabled": row["enabled"]}
-                        for key, row in request_channels.playlists(Silo()).items()
-                    ]
+                        for key, row in sources.items()
+                    ],
                 },
                 200,
                 {"Cache-Control": "no-store"},
