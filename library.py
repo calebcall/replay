@@ -46,6 +46,7 @@ class Library:
         self.shows = defaultdict(set)
         wanted = {normalize(s["title"]) for s in slots}
         wanted.discard("")
+        self.indexed = wanted
         for folder, directory in videos(root / "TVShows"):
             if not directory:
                 token = parse_episode(folder.stem)
@@ -88,6 +89,9 @@ class Library:
                     continue
                 if year or file_year:
                     self.files[name, year or file_year, 0].append(path)
+
+    def covers(self, slots):
+        return all(normalize(s["title"]) in self.indexed for s in slots if s["title"])
 
     def resolve(self, s):
         name = normalize(s["title"])
@@ -183,7 +187,14 @@ MISSING = {"No file match", "Proposed", "Requested", "Active request"}
 
 
 def schedule_alternates(
-    lineup, library, rules, previous_lineup=None, now=0, catalog=(), managed=()
+    lineup,
+    library,
+    rules,
+    previous_lineup=None,
+    now=0,
+    catalog=(),
+    managed=(),
+    other_ready=(),
 ):
     """Attach playback-only alternatives. Never change the acquisition input."""
     durations = {}
@@ -193,6 +204,7 @@ def schedule_alternates(
         for s in ch["slots"]
         if s["path"] and s["status"] == "Ready"
     ]
+    ready.extend(other_ready)
     paths = {s["path"] for s in ready}
     ready.extend(item for item in catalog if item["path"] not in paths)
     wanted = {

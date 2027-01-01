@@ -236,6 +236,9 @@ class FeedTests(TestCase):
         played = app.snapshot["a"]["slots"]
         self.assertEqual(played[0]["alternate"]["title"], "Other")
         self.assertTrue(played[1]["fill"])
+        app.snapshot = {}
+        self.assertGreater(app.restore(), 0)
+        self.assertEqual(app.snapshot["a"]["slots"], played)
         self.assertLess(played[-1]["end"] - played[-1]["start"], 900)
         self.assertIn(b"editable=true", client.get("/").data)
         self.assertIn(b"<title>Other</title>", client.get("/guide.xml").data)

@@ -1,26 +1,32 @@
 """Measured file lengths, saved across restarts. Rebuildable from the media files."""
 
+import atexit
 import logging
 import sqlite3
 import threading
 
 lock = threading.Lock()
 location = None
-known = {}
 db = None
+
+
+@atexit.register
+def close():
+    if db:
+        db.close()
 
 
 def restore():
     # Imported here because manager reaches this module through library matching.
     import manager
 
-    global location, known, db
+    global location, db
     target = manager.DATA / "runtimes.db"
     if location == target:
         return
     if db:
         db.close()
-    location, known, db = target, {}, None
+    location, db = target, None
     try:
         manager.DATA.mkdir(exist_ok=True, parents=True)
         db = sqlite3.connect(target, timeout=10, check_same_thread=False)
@@ -31,7 +37,6 @@ def restore():
             """CREATE TABLE IF NOT EXISTS runtimes(path TEXT PRIMARY KEY,
             modified INTEGER,size INTEGER,seconds REAL)"""
         )
-        known = {row[0]: row[1:] for row in db.execute("SELECT * FROM runtimes")}
     except (OSError, sqlite3.Error):
         logging.warning("Saved file lengths are unavailable")
 
@@ -39,14 +44,20 @@ def restore():
 def get(path, modified, size):
     with lock:
         restore()
-        row = known.get(path)
-    return row[2] if row and row[:2] == (modified, size) else None
+        if db:
+            try:
+                row = db.execute(
+                    "SELECT seconds FROM runtimes WHERE path=? AND modified=? AND size=?",
+                    (path, modified, size),
+                ).fetchone()
+                return row[0] if row else None
+            except sqlite3.Error:
+                logging.warning("Could not read saved video length")
 
 
 def save(path, modified, size, seconds):
     with lock:
         restore()
-        known[path] = modified, size, seconds
         if not db:
             return
         try:

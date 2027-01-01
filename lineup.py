@@ -5,6 +5,7 @@ import json
 import os
 import re
 import time
+from collections import OrderedDict
 from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
@@ -261,7 +262,7 @@ class Silo:
         )
         if connections.get("PROFILE_ID"):
             self.session.headers["X-Profile-Id"] = connections.get("PROFILE_ID")
-        self.cache = {}
+        self.cache = OrderedDict()
         self.next_lookup = 0
         mapping = Path(env.get("MAPPING", "config/mapping.json"))
         self.pins = json.loads(mapping.read_text()) if mapping.exists() else {}
@@ -284,6 +285,9 @@ class Silo:
                 self.next_lookup = time.monotonic() + max(1, int(retry))
             r.raise_for_status()
             self.cache[key] = r.json()
+        self.cache.move_to_end(key)
+        if len(self.cache) > 256:
+            self.cache.popitem(last=False)
         return self.cache[key]
 
     def candidates(self, title, kind, year):

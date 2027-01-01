@@ -24,6 +24,7 @@ import filler
 import guide_sync
 import integrations
 import manager
+import playout
 import preferences
 import progress
 import title_lookup
@@ -49,188 +50,454 @@ def xmltime(t):
     return datetime.fromtimestamp(t, UTC).strftime("%Y%m%d%H%M%S +0000")
 
 
-def refresh():
+def restore():
+    """Serve the latest compatible publication and resume its original deadline."""
+    global snapshot, catalog, updated, active_hours, notice, problem
+    connections.snapshot()
+    source = connections.get("XMLTV", "")
+    if not source:
+        return 0
+    now = int(time.time())
+    with closing(manager.connect()) as db:
+        playout.initialize(db)
+        info = playout.state(db, source)
+        if not info or not playout.valid(db, info, now):
+            return 0
+        cfg = manager.settings(db)
+        rules = manager.load(db, "alternates", {})
+        interval = manager.load(db, "refresh_seconds", 1800)
+        _, _, settings = playout.configuration(cfg, rules, filler.settings(db))
+        report = manager.load(db, "report", {})
+        if not set(info["names"]).issubset(cfg["channels"]):
+            return 0
+        snapshot = playout.Published(info["names"])
+        updated, active_hours = info["updated"], info["hours"]
+        notice, problem = info["warning"], ""
+        catalog = feed.catalog(source)
+        fetched = feed.fetched(source)
+        if (
+            settings != info["settings"]
+            or manager.load(db, "unpublished_import", False)
+            or (cfg["channels"] and not report.get("scan_valid"))
+            or fetched != info["fetched"]
+            or not 0 <= now - fetched < interval
+            or controls.force.is_set()
+        ):
+            return 0
+        if not feed.remote(source):
+            stat = Path(source).stat()
+            if info.get("local") != [stat.st_mtime_ns, stat.st_size]:
+                return 0
+        logging.info(
+            "Restored %d channels from SQLite. Next refresh in %ds.",
+            len(snapshot),
+            fetched + interval - now,
+        )
+        return fetched + interval - now
+
+
+def match_slots(result, prior, recheck, verify_missing, forced, result_mapping):
+    """Compare guide fields before resolving titles. Reuse matching work across scans."""
+    unresolved = []
+    for key, ch in result.items():
+        before = {s["start"]: s for s in prior.get(key, {}).get("slots", [])}
+        for slot in ch["slots"]:
+            old = before.get(slot["start"])
+            if (
+                not forced
+                and old
+                and all(
+                    old.get(k) == v
+                    for k, v in slot.items()
+                    if k not in ("status", "path")
+                )
+                and (not recheck or old["status"] != "Managed")
+                and not old["status"].startswith("Silo ")
+                and not (
+                    (not old["path"] and verify_missing)
+                    or (recheck and old["path"] and not Path(old["path"]).is_file())
+                )
+            ):
+                slot.update(old)
+            else:
+                for field in ("alternate", "body", "tmdb"):
+                    slot.pop(field, None)
+                slot.update(status="Unmatched", path=None)
+                unresolved.append(slot)
+    if not unresolved:
+        return 0, None
+    files = connections.get("MATCH_MODE", "files") == "files"
+    matcher = Library(Path("/media"), unresolved) if files else Silo()
+    if not files:
+        matcher.pins.update(
+            {k: v["tmdb"] for k, v in result_mapping.items() if "tmdb" in v}
+        )
+    failures = 0
+    for s in unresolved:
+        try:
+            matcher.resolve(s)
+        except requests.HTTPError as e:
+            if e.response.status_code not in (404, 409, 422):
+                raise
+            s["status"] = f"Silo {e.response.status_code}"
+            failures += 1
+    # Reuse the file index if it covers all titles needed by the scheduler.
+    return failures, matcher if files else None
+
+
+def build_channels(result, keys, cfg, rules, clips, previous, imports, library=None):
+    """Only channels whose inputs changed need substitution and block packing."""
+    if not keys:
+        return {}
+    progress.stage("Finding substitutes")
+    changed = {k: ch for k, ch in result.items() if k in keys}
+    slots = [s for ch in changed.values() for s in ch["slots"]]
+    pool = catalog_pool.load(
+        changed, rules, fill_gaps=cfg["timing"] in ("bonus", "daily")
+    )
+    filler.apply(changed, clips)
+    if cfg["timing"] in ("daily", "bonus") or any(
+        rules.get(k, broadcast.DEFAULT_RULE) != "off" for k in changed
+    ):
+        if connections.get("MATCH_MODE", "files") == "files" or all(
+            Path("/media", d).is_dir() for d in ("Movies", "TVShows")
+        ):
+            if library is None or not library.covers(slots):
+                library = Library(Path("/media"), slots)
+    ready = (
+        s
+        for key, ch in result.items()
+        if key not in keys
+        for s in ch["slots"]
+        if s["path"] and s["status"] == "Ready"
+    )
+    now = int(time.time())
+    schedule_alternates(
+        changed, library, rules, previous, now, pool, imports, other_ready=ready
+    )
+    return blocks.schedule(
+        changed, library, cfg, previous, now, imports, catalog=pool, rules=rules
+    )
+
+
+def needs_update(channel, old, now):
+    if not old:
+        return True
+    before = [s for s in old["slots"] if s["end"] > now]
+
+    # Alternatives are output, never part of the matching input.
+    def inputs(slots):
+        return [{k: v for k, v in s.items() if k != "alternate"} for s in slots]
+
+    return (
+        channel["name"] != old["name"]
+        or channel.get("logo") != old.get("logo")
+        or inputs(before) != inputs(channel["slots"])
+    )
+
+
+def refresh_once(source, interval):
     global snapshot, problem, notice, updated, active_hours, catalog
+    with closing(manager.connect()) as db:
+        playout.initialize(db)
+        cfg = manager.settings(db)
+        clips = filler.settings(db)
+        rules = manager.load(db, "alternates", {})
+        info = playout.state(db, source)
+        existing = playout.inputs(db) if info else {}
+    match, policies, settings = playout.configuration(cfg, rules, clips)
+    forced = controls.force.is_set()
+    controls.force.clear()
+    progress.stage("Downloading the guide")
+    failure = None
+    try:
+        fetched = feed.ensure(
+            source, min(interval, feed.RECHECK) if forced else interval
+        )
+        deadline = fetched + interval
+    except Exception as exc:
+        fetched = feed.fetched(source)
+        if not fetched:
+            raise
+        failure = exc
+        deadline = (
+            exc.retry if isinstance(exc, feed.RateLimited) else time.time() + interval
+        )
+    warning = feed.problem(failure) if failure else ""
+    if warning:
+        logging.error("Guide download failed: %s", warning)
+    progress.stage("Loading listings")
+    now = int(time.time())
+    recheck = fetched != info.get("fetched")
+    # A lineup edit should not slide every other channel's window forward.
+    # A changed feed, explicit refresh or lookahead change reads the new window.
+    reuse = {}
+    if (
+        not forced
+        and not recheck
+        and match == info.get("match")
+        and info.get("hours") == cfg["hours"]
+    ):
+        for key in set(existing).intersection(cfg["channels"]):
+            old = existing[key][0]
+            slots = [dict(s) for s in old["slots"] if s["end"] > now]
+            if slots:
+                reuse[key] = dict(old, slots=slots)
+    result, available = feed.load(
+        source, now, set(cfg["channels"]) - reuse.keys(), cfg["hours"]
+    )
+    result.update(reuse)
+    result = {key: result[key] for key in available if key in result}
+    if connections.stale():
+        return 0
+    catalog = available
+    prior = {k: v[0] for k, v in existing.items()}
+    previous = dict(playout.Published(info["names"]).items()) if info else {}
+    # Replay imports are checked every minute. Revisit external Silo misses
+    # periodically, even when the listing itself has not changed.
+    verify_missing = forced or (
+        recheck
+        and (
+            connections.get("MATCH_MODE", "files") == "files"
+            or fetched - info.get("verified", 0) >= interval
+        )
+    )
+    with closing(manager.connect()) as db:
+        db.execute("BEGIN IMMEDIATE")
+        if connections.stale() or manager.settings(db) != cfg:
+            db.rollback()
+            return 0
+        manager.save(
+            db, "missing_channels", sorted(set(cfg["channels"]) - catalog.keys())
+        )
+    if cfg["channels"] and not result:
+        raise failure or ValueError("No valid upcoming slots")
+    changed = {}
+    proposals = None
+    if result:
+        progress.stage("Matching your library")
+        failures, library = match_slots(
+            result,
+            prior if match == info.get("match") else {},
+            recheck,
+            verify_missing,
+            forced,
+            cfg["mapping"],
+        )
+
+        def select_alternates(imports):
+            nonlocal changed
+            keys = {
+                key
+                for key, ch in result.items()
+                if forced
+                or key not in previous
+                or not previous[key]["slots"]
+                or previous[key]["slots"][-1]["end"] <= now
+                or needs_update(ch, prior.get(key), now)
+                or policies[key] != existing[key][1]
+            }
+            changed = build_channels(
+                result, keys, cfg, rules, clips, previous, imports, library
+            )
+            return [s for ch in changed.values() for s in ch["slots"] if s.get("bonus")]
+
+        with closing(manager.connect()) as db:
+            proposals = manager.run(
+                db,
+                result,
+                cfg,
+                now,
+                not failures and not failure,
+                defer_requests=True,
+                previous=previous,
+                select_alternates=select_alternates,
+                fetched=fetched,
+                problem=warning,
+            )
+    else:
+        with closing(manager.connect()) as db:
+            manager.save(
+                db,
+                "report",
+                dict(
+                    healthy=False,
+                    scan_valid=False,
+                    selection=[],
+                    updated=now,
+                    proposals=[],
+                    request_channels=[],
+                ),
+            )
+    stamp = int(time.time())
+    new = dict(
+        source=playout.digest(source),
+        settings=settings,
+        match=match,
+        updated=stamp,
+        hours=cfg["hours"],
+        warning=warning,
+        fetched=fetched,
+        verified=fetched if verify_missing else info.get("verified", 0),
+        guide=cfg.get("silo_guide"),
+    )
+    if not feed.remote(source) and not failure:
+        stat = Path(source).stat()
+        new["local"] = [stat.st_mtime_ns, stat.st_size]
+    with closing(manager.connect()) as db:
+        published = playout.publish(db, cfg, new, result, changed, policies, stamp)
+    if published is None:
+        return 0
+    snapshot, updated, active_hours, problem, notice = (
+        published,
+        stamp,
+        cfg["hours"],
+        "",
+        warning,
+    )
+    logging.info("Published %d stations (%d rebuilt)", len(snapshot), len(changed))
+    if snapshot and (
+        changed or previous.keys() != result.keys() or info.get("guide") != new["guide"]
+    ):
+        guide_sync.enqueue()
+    progress.stop()
+    if proposals:
+        try:
+            with closing(manager.connect()) as db:
+                title_lookup.scan(db, proposals, controls.wake)
+                if not controls.wake.is_set():
+                    manager.automatic(db, cfg, int(time.time()), proposals)
+        except Exception:
+            logging.exception("Could not process Replay requests")
+    return max(60, deadline - time.time())
+
+
+def poll_imports(now):
+    global snapshot
+    with closing(manager.connect()) as db:
+        cfg = manager.settings(db)
+        info = playout.state(db, connections.get("XMLTV", ""))
+        if not info or set(info["names"]) != set(snapshot):
+            return
+        if manager.load(db, "unpublished_import", False):
+            controls.wake.set()
+            return
+        existing = {}
+        result = {}
+        changed = {}
+
+        def load():
+            existing.update(playout.inputs(db))
+            result.update(
+                {
+                    k: dict(ch, slots=[dict(s) for s in ch["slots"] if s["end"] > now])
+                    for k, (ch, _) in existing.items()
+                }
+            )
+            return result
+
+        def select(imports):
+            titles = {job["title"].casefold() for job in imports}
+            keys = {
+                k
+                for k, ch in result.items()
+                if needs_update(ch, existing[k][0], now)
+                or any(
+                    s["title"].casefold() in titles and not s["path"]
+                    for s in ch["slots"]
+                )
+            }
+            if not keys:
+                with db:
+                    db.execute("DELETE FROM settings WHERE name='unpublished_import'")
+                return
+            rules = manager.load(db, "alternates", {})
+            clips = filler.settings(db)
+            if playout.configuration(cfg, rules, clips)[2] != info["settings"]:
+                controls.wake.set()
+                return
+            previous = {k: snapshot[k] for k in keys}
+            changed.update(
+                build_channels(result, keys, cfg, rules, clips, previous, imports)
+            )
+
+        manager.poll_imports(db, load, now, select)
+        if changed:
+            policies = {k: v[1] for k, v in existing.items()}
+            published = playout.publish(db, cfg, info, result, changed, policies, now)
+            if published is not None:
+                snapshot = published
+                guide_sync.enqueue()
+
+
+def wait_for_refresh(delay):
+    deadline = time.monotonic() + delay
+    cleanup = time.monotonic() + 3600
+    while not controls.wake.wait(min(60, max(0, deadline - time.monotonic()))):
+        if time.monotonic() >= deadline:
+            break
+        if snapshot and not problem:
+            try:
+                now = int(time.time())
+                poll_imports(now)
+                if time.monotonic() >= cleanup:
+                    with closing(manager.connect()) as db, db:
+                        playout.purge(db, now)
+                    cleanup = time.monotonic() + 3600
+            except Exception:
+                logging.error("Unable to check pending imports")
+    controls.wake.clear()
+
+
+def startup():
     DATA.mkdir(exist_ok=True, parents=True)
+    try:
+        return restore()
+    except (OSError, sqlite3.Error, ValueError, TypeError, KeyError):
+        logging.warning("Unable to restore saved guide")
+        return 0
+
+
+def refresh(delay=None):
+    global snapshot, problem, notice, updated, catalog
+    if delay is None:
+        delay = startup()
+    if delay:
+        progress.stop()
+        wait_for_refresh(delay)
     while True:
         connections.snapshot()
         source = connections.get("XMLTV", "")
         if not source:
-            snapshot, catalog, updated, problem = {}, {}, int(time.time()), ""
-            notice = ""
+            snapshot, catalog, updated, problem, notice = (
+                {},
+                {},
+                int(time.time()),
+                "",
+                "",
+            )
             try:
                 feed.clear()
+                with closing(manager.connect()) as db, db:
+                    playout.initialize(db)
+                    db.execute("DELETE FROM playout_channels")
+                    db.execute("DELETE FROM playout_slots")
+                    db.execute("DELETE FROM settings WHERE name='playout'")
             except (OSError, sqlite3.Error):
                 logging.warning("Could not remove saved listings")
             progress.stop()
             controls.wake.wait()
             controls.wake.clear()
             continue
-        interval = delay = 1800
+        delay = 1800
         progress.start()
         try:
             with closing(manager.connect()) as db:
-                cfg = manager.settings(db)
-                rules = manager.load(db, "alternates", {})
-                interval = manager.load(db, "refresh_seconds", interval)
-            delay = interval
-            forced = controls.force.is_set()
-            controls.force.clear()
-            progress.stage("Downloading the guide")
-            failure = None
-            try:
-                fetched = feed.ensure(
-                    source, min(interval, feed.RECHECK) if forced else interval
-                )
-                delay = fetched + interval - int(time.time())
-            except Exception as exc:
-                fetched = feed.fetched(source)
-                if isinstance(exc, feed.RateLimited):
-                    delay = exc.retry - int(time.time())
-                if not fetched:
-                    raise
-                failure = exc
-            delay = max(60, delay)
-            warning = feed.problem(failure) if failure else ""
-            if warning:
-                logging.error("Guide download failed: %s", warning)
-            progress.stage("Loading listings")
-            now = int(time.time())
-            result, available = feed.load(
-                source, now, set(cfg["channels"]), cfg["hours"]
-            )
-            if connections.stale():
-                continue
-            catalog = available
-            with closing(manager.connect()) as db:
-                db.execute("BEGIN IMMEDIATE")
-                if connections.stale() or manager.settings(db) != cfg:
-                    db.rollback()
-                    continue
-                manager.save(
-                    db,
-                    "missing_channels",
-                    sorted(set(cfg["channels"]) - catalog.keys()),
-                )
-            if not cfg["channels"]:
-                with closing(manager.connect()) as db:
-                    # Drop results from the previous lineup.
-                    manager.save(
-                        db,
-                        "report",
-                        dict(
-                            healthy=False,
-                            scan_valid=False,
-                            selection=[],
-                            updated=now,
-                            proposals=[],
-                            request_channels=[],
-                        ),
-                    )
-                snapshot, updated, problem, notice = {}, now, "", warning
-                progress.stop()
-                controls.wake.wait(delay)
-                controls.wake.clear()
-                continue
-            if not result:
-                raise failure or ValueError("No valid upcoming slots")
-            progress.stage("Matching your library")
-            slots = [s for ch in result.values() for s in ch["slots"]]
-            files = connections.get("MATCH_MODE", "files") == "files"
-            silo = Library(Path("/media"), slots) if files else Silo()
-            if not files:
-                silo.pins.update(
-                    {k: v["tmdb"] for k, v in cfg["mapping"].items() if "tmdb" in v}
-                )
-            failures = 0
-            for s in slots:
-                try:
-                    silo.resolve(s)
-                except requests.HTTPError as e:
-                    if e.response.status_code not in (404, 409, 422):
-                        raise
-                    s["status"] = f"Silo {e.response.status_code}"
-                    failures += 1
-            managed = {}
-            progress.stage("Finding substitutes")
-            pool = catalog_pool.load(
-                result, rules, fill_gaps=cfg["timing"] in ("bonus", "daily")
-            )
-
-            active_hours = cfg["hours"]
-            with closing(manager.connect()) as db:
-                filler.apply(result, filler.settings(db))
-            library = silo if files else None
-            if (
-                not files
-                and (
-                    cfg["timing"] in ("daily", "bonus")
-                    or any(
-                        rules.get(k, broadcast.DEFAULT_RULE) != "off" for k in result
-                    )
-                )
-                and all(Path("/media", d).is_dir() for d in ("Movies", "TVShows"))
-            ):
-                library = Library(Path("/media"), slots)
-            timeline = None
-
-            def select_alternates(imports):
-                nonlocal timeline
-                managed.update((item["id"], item) for item in imports)
-                schedule_alternates(
-                    result,
-                    library,
-                    rules,
-                    snapshot,
-                    int(time.time()),
-                    pool,
-                    managed.values(),
-                )
-                timeline = blocks.schedule(
-                    result,
-                    library,
-                    cfg,
-                    snapshot,
-                    int(time.time()),
-                    managed.values(),
-                    catalog=pool,
-                    rules=rules,
-                )
-                return [
-                    s for ch in timeline.values() for s in ch["slots"] if s.get("bonus")
-                ]
-
-            with closing(manager.connect()) as db:
-                proposals = manager.run(
-                    db,
-                    result,
-                    cfg,
-                    now,
-                    not failures and not failure,
-                    defer_requests=True,
-                    previous=snapshot,
-                    select_alternates=select_alternates,
-                    fetched=fetched,
-                    problem=warning,
-                )
-            if timeline is None:
-                continue
-            snapshot, updated, problem = timeline, int(time.time()), ""
-            notice = warning
-            if snapshot:
-                guide_sync.enqueue()
-            progress.stop()
-            if proposals:
-                try:
-                    with closing(manager.connect()) as db:
-                        title_lookup.scan(db, proposals, controls.wake)
-                        if not controls.wake.is_set():
-                            manager.automatic(db, cfg, int(time.time()), proposals)
-                except Exception:
-                    logging.exception("Could not process Replay requests")
+                delay = manager.load(db, "refresh_seconds", delay)
+            delay = refresh_once(source, delay)
         except Exception as exc:
             problem = feed.problem(exc)
-            logging.error("Refresh failed: %s", problem)
+            logging.error("Refresh failed (%s): %s", type(exc).__name__, problem)
             try:
                 with closing(manager.connect()) as db:
                     db.execute("UPDATE jobs SET candidate=0")
@@ -249,22 +516,7 @@ def refresh():
             except Exception:
                 logging.error("Cannot update scan status")
         progress.stop()
-        deadline = time.monotonic() + delay
-        while not controls.wake.wait(min(60, max(0, deadline - time.monotonic()))):
-            if time.monotonic() >= deadline:
-                break
-            if snapshot and not problem:
-                try:
-                    with closing(manager.connect()) as db:
-                        manager.poll_imports(
-                            db, result, int(time.time()), select_alternates
-                        )
-                    if timeline is not snapshot and timeline:
-                        snapshot = timeline
-                        guide_sync.enqueue()
-                except Exception:
-                    logging.error("Unable to check pending imports")
-        controls.wake.clear()
+        wait_for_refresh(delay)
 
 
 @app.get("/")
@@ -372,7 +624,12 @@ def channel_key(route):
 @app.get("/preview/<key>/<int:start>.mp4")
 def preview(key, start):
     key = channel_key(key)
-    channel = snapshot.get(key, {})
+    current = snapshot
+    channel = (
+        (current.playing(key, start) or {})
+        if isinstance(current, playout.Published)
+        else current.get(key, {})
+    )
     slot = next((s for s in channel.get("slots", []) if s["start"] == start), None)
     if not slot or not playback(slot)["path"]:
         abort(404)
@@ -452,9 +709,14 @@ def playlist():
     if not lineup_ready(current):
         abort(503)
     lines = [f'#EXTM3U url-tvg="{base}/guide.xml"']
-    for key, ch in current.items():
+    names = (
+        current.names
+        if isinstance(current, playout.Published)
+        else {k: ch["name"] for k, ch in current.items()}
+    )
+    for key, name in names.items():
         lines += [
-            f'#EXTINF:-1 tvg-id="{key}" group-title="Replay",{ch["name"]}',
+            f'#EXTINF:-1 tvg-id="{key}" group-title="Replay",{name}',
             f"{base}/live/{channel_path(key)}.ts",
         ]
     return Response("\n".join(lines) + "\n", mimetype="audio/x-mpegurl")
@@ -466,19 +728,19 @@ def guide():
     current = snapshot
     if not lineup_ready(current):
         abort(503)
+    elements = []
     for key, ch in current.items():
         ET.SubElement(ET.SubElement(tv, "channel", id=key), "display-name").text = ch[
             "name"
         ]
-    for key, ch in current.items():
         for s in ch["slots"]:
-            p = ET.SubElement(
-                tv,
+            p = ET.Element(
                 "programme",
                 channel=key,
                 start=xmltime(s["start"]),
                 stop=xmltime(s["end"]),
             )
+            elements.append(p)
             s = playback(s)
             ET.SubElement(p, "title").text = (
                 s["title"] if s["path"] or s.get("idle") else break_title(ch)
@@ -489,6 +751,7 @@ def guide():
                 ET.SubElement(
                     p, "episode-num", system="xmltv_ns"
                 ).text = f"{s['season'] - 1}.{s['episode'] - 1}."
+    tv.extend(elements)
     return Response(
         ET.tostring(tv, encoding="utf-8", xml_declaration=True),
         mimetype="application/xml",
@@ -608,10 +871,15 @@ def stream(key):
     break_id = None
     tried = set()
     while True:
-        channel = snapshot.get(key)
+        now = time.time()
+        current = snapshot
+        channel = (
+            current.playing(key, now)
+            if isinstance(current, playout.Published)
+            else current.get(key)
+        )
         if not channel:
             return
-        now = time.time()
         slots = channel["slots"]
         slot = next((s for s in slots if s["end"] > now), None)
         active = slot and slot["start"] <= now
@@ -690,7 +958,7 @@ if __name__ == "__main__":
     integrations.restore()
     access.restore_sessions(app)
     threading.Thread(target=guide_sync.run, daemon=True).start()
-    threading.Thread(target=refresh, daemon=True).start()
+    threading.Thread(target=refresh, args=(startup(),), daemon=True).start()
     serve(
         app,
         host=env.get("HOST", "127.0.0.1"),

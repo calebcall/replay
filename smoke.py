@@ -3,9 +3,13 @@
 import subprocess
 import tempfile
 import time
+from contextlib import closing
 from pathlib import Path
 
 import app
+import filler
+import manager
+import playout
 
 with tempfile.TemporaryDirectory() as tmp:
     media = str(Path(tmp) / "clip.mp4")
@@ -33,7 +37,7 @@ with tempfile.TemporaryDirectory() as tmp:
         check=True,
     )
     start = time.time()
-    app.snapshot = {
+    lineup = {
         "check": {
             "name": "Test Station",
             "filler": "ident",
@@ -49,6 +53,14 @@ with tempfile.TemporaryDirectory() as tmp:
             ],
         }
     }
+    manager.DATA = Path(tmp)
+    with closing(manager.connect()) as db:
+        playout.initialize(db)
+        cfg = manager.settings(db)
+        _, _, settings = playout.configuration(cfg, {}, filler.settings(db))
+        app.snapshot = playout.publish(
+            db, cfg, {"settings": settings}, lineup, lineup, {"check": "test"}, start
+        )
     stream = app.stream("check")
     ts = bytearray()
     for block in stream:

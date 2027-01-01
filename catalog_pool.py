@@ -1,19 +1,21 @@
 """Read-only candidates from shared providers for either matching mode."""
 
+import json
 import logging
-from collections import Counter
+import time
+from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from contextvars import copy_context
 from pathlib import Path
 
 import requests
 
 import connections
+import feed
 import providers
 from broadcast import DEFAULT_RULE, shared_genres
 from library import VIDEO
-
-cached = {}
 
 
 def duration(value):
@@ -49,22 +51,79 @@ def candidate(base, file, roots, episode=None):
 
 
 def episodes(row):
-    """Return a series' episodes, reusing them until its files change."""
-    stats = row["statistics"]
-    key = connections.get("SONARR_URL"), row["id"]
-    version = stats["episodeFileCount"], stats.get("sizeOnDisk")
-    if key not in cached or cached[key][0] != version:
-        cached[key] = (
-            version,
-            providers.api(
-                "sonarr",
-                "GET",
-                "/episode",
-                seriesId=row["id"],
-                includeEpisodeFile="true",
-            ),
-        )
-    return cached[key][1]
+    """Keep only file metadata used for selection, never the raw Sonarr responses."""
+    listed = providers.api(
+        "sonarr", "GET", "/episode", seriesId=row["id"], includeEpisodeFile="true"
+    )
+    counts = Counter(e.get("episodeFileId") for e in listed)
+    for e in listed:
+        fid = e.get("episodeFileId")
+        file = e.get("episodeFile")
+        if (
+            fid
+            and counts[fid] == 1
+            and e.get("hasFile")
+            and file
+            and e.get("seasonNumber")
+            and e.get("episodeNumber")
+        ):
+            yield (
+                {k: e.get(k) for k in ("seasonNumber", "episodeNumber", "airDate")},
+                dict(
+                    path=file.get("path"),
+                    size=file.get("size"),
+                    mediaInfo={"runTime": (file.get("mediaInfo") or {}).get("runTime")},
+                ),
+            )
+
+
+def series_files(shows):
+    server = feed.digest(connections.get("SONARR_URL") or "")
+    now = int(time.time())
+    with closing(feed.connect()) as db, ThreadPoolExecutor(4) as workers:
+        db.execute("""CREATE TABLE IF NOT EXISTS episode_files(
+            server TEXT, series INTEGER, version TEXT, checked INTEGER, files TEXT,
+            PRIMARY KEY(server,series))""")
+        with db:
+            db.execute(
+                "DELETE FROM episode_files WHERE server!=? OR checked<?",
+                (server, now - 86400),
+            )
+        # Keep a bounded number of completed responses while fetching in parallel.
+        jobs = deque()
+
+        def consume():
+            base, key, hit, future = jobs.popleft()
+            if hit:
+                files = json.loads(hit[0])
+            else:
+                files = future.result()
+                with db:
+                    db.execute(
+                        "INSERT OR REPLACE INTO episode_files VALUES(?,?,?,?,?)",
+                        (*key, now, json.dumps(files)),
+                    )
+            for episode, file in files:
+                yield base, episode, file
+
+        for base, row in shows:
+            stats = row["statistics"]
+            version = json.dumps([stats["episodeFileCount"], stats.get("sizeOnDisk")])
+            key = server, row["id"], version
+            hit = db.execute(
+                "SELECT files FROM episode_files WHERE server=? AND series=? AND version=?",
+                key,
+            ).fetchone()
+            future = (
+                None
+                if hit
+                else workers.submit(copy_context().run, lambda r=row: list(episodes(r)))
+            )
+            jobs.append((base, key, hit, future))
+            if len(jobs) >= 8:
+                yield from consume()
+        while jobs:
+            yield from consume()
 
 
 def entries(provider, slots):
@@ -88,23 +147,9 @@ def entries(provider, slots):
                 yield candidate(base, row["movieFile"], roots)
         elif (row.get("statistics") or {}).get("episodeFileCount"):
             shows.append((base, row))
-    # Worker threads need this refresh's view of the connection settings.
-    tasks = [(copy_context(), row) for _, row in shows]
-    with ThreadPoolExecutor(4) as workers:
-        found = workers.map(lambda task: task[0].run(episodes, task[1]), tasks)
-        for (base, _), listed in zip(shows, found):
-            counts = Counter(e.get("episodeFileId") for e in listed)
-            for e in listed:
-                fid = e.get("episodeFileId")
-                if (
-                    fid
-                    and counts[fid] == 1
-                    and e.get("hasFile")
-                    and e.get("episodeFile")
-                    and e.get("seasonNumber")
-                    and e.get("episodeNumber")
-                ):
-                    yield candidate(base, e["episodeFile"], roots, e)
+    if shows:
+        for base, episode, file in series_files(shows):
+            yield candidate(base, file, roots, episode)
 
 
 def load(channels, rules, *, fill_gaps=False):

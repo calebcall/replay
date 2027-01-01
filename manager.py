@@ -374,6 +374,14 @@ def resolve_imports(db, slots, now, pending_only):
         job = dict(row)
         jid = job["id"]
         try:
+            # Minute polls should not deserialize any listings until an import arrives.
+            if pending_only:
+                f = providers.inspect_file(job, db)
+                if not f:
+                    update_job(db, jid, reason="Waiting for file", candidate=0)
+                    continue
+                if callable(slots):
+                    slots = slots()
             # Include new repeat airings even when the permanent library now has a copy.
             relevant = [
                 s
@@ -387,12 +395,18 @@ def resolve_imports(db, slots, now, pending_only):
             last = max([job["last_end"]] + [s["end"] for s in relevant])
             if last != job["last_end"]:
                 update_job(db, jid, last_end=last)
-            f = providers.inspect_file(job, db)
+            if not pending_only:
+                f = providers.inspect_file(job, db)
             if not f:
                 update_job(db, jid, reason="Waiting for file", candidate=0)
                 continue
             fields = {k: f[k] for k in ("path", "size", "identity", "file_id")}
             if job["state"] in ("Pending", "Failed"):
+                # Commit the marker with the job transition. A crash before
+                # publication must not strand an import outside the guide.
+                db.execute(
+                    "INSERT OR REPLACE INTO settings VALUES('unpublished_import','true')"
+                )
                 update_job(
                     db,
                     jid,
@@ -926,17 +940,26 @@ def poll_imports(db, lineup, now, select_alternates=None):
         (now - 86400,),
     ).fetchone():
         return
-    slots = [s for ch in lineup.values() for s in ch["slots"]]
+    slots = None
+
+    def load_slots():
+        nonlocal slots
+        channels = lineup() if callable(lineup) else lineup
+        slots = [s for ch in channels.values() for s in ch["slots"]]
+        return slots
+
     cfg = settings(db)
     reconcile(
         db,
-        slots,
+        load_slots,
         cfg,
         now,
         False,
         pending_only=True,
         select_alternates=select_alternates,
     )
+    if slots is None:
+        return
     report = load(db, "report", {})
     if report:
         report["proposals"] = plan([s for s in slots if s["end"] > now], cfg)

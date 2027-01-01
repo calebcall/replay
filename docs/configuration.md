@@ -41,11 +41,15 @@ Configure the XMLTV URL and refresh interval in **Settings → Connections**. Pu
 
 When a proposed XMLTV source lacks selected channel IDs, **Test connection** lists them. **Save** asks for confirmation before switching. Replay keeps the selection so you can replace missing IDs under **Settings → Channels**. Saving, and the refresh that follows, reuse a successful download of the same address for five minutes.
 
-Replay saves the parsed listings locally. Restarts, channel changes and playback settings reuse them until the refresh interval has passed. **Refresh guide and imports** downloads again if the saved copy is more than five minutes old. Local files are checked for changes on every refresh. If a download fails, Replay keeps building the guide from saved listings and pauses requests and cleanup until a download succeeds. After HTTP 429, Replay waits for the time the provider asks for, or an hour if none is given, before contacting it again. If your provider limits downloads, increase the refresh interval.
+Replay saves parsed XMLTV listings in `guide.db` and the published schedule in `replay.db`. The first run after this upgrade builds and saves the schedule. Subsequent starts restore the station lineup, exact airtimes, substitutes and bonus episodes before serving requests. A compatible, current schedule keeps its original refresh deadline. Restarting does not trigger another provider scan or Silo sync.
 
-Replay also saves measured file lengths and reads a file again only after its size or modification time changes. Pages show build progress while a guide refresh is running.
+A channel edit rebuilds only affected stations. Scheduled refreshes reuse unchanged matches and rebuild channels with new or changed listings, including the part of the guide that enters the lookahead. Replay rechecks missing Silo titles for external imports at the configured refresh interval. Use a manual refresh to check sooner. Changing playback timing affects the whole lineup. Replay saves changed schedules in one transaction and keeps up to 12 hours of recent playback history for repeat avoidance.
 
- Preview and playback share the four-encoder limit.
+**Refresh guide and imports** downloads again if the saved copy is more than five minutes old. Local files are checked for changes on every refresh. If a download fails, Replay keeps building the guide from saved listings and pauses requests and cleanup until a download succeeds. After HTTP 429, Replay waits for the time the provider asks for, or an hour if none is given, before contacting it again. If your provider limits downloads, increase the refresh interval.
+
+Playback reads the current and next program from SQLite. Replay looks up measured file lengths in `runtimes.db` by path, size and modification time. Sonarr file metadata is cached in `guide.db` for up to a day and refreshed sooner if the file count or total size changes. Pages show build progress while a guide refresh is running.
+
+Preview and playback share the four-encoder limit.
 
 ## Playback timing
 
@@ -157,7 +161,7 @@ Replay checks its own active Seerr requests on the guide refresh and minute poll
 
 With Sonarr selected, open a missing episode in Requests. Confirm the match and choose **Request episode**. A successful current scan can support a one-time Sonarr or Radarr request even if another channel has gaps. Cleanup still requires full coverage. The action verifies the title and applies the daily limit, storage limit and duplicate checks. It can add an unmonitored show and issue one episode search even when automatic requests are off. Use **Refresh guide and imports** to check progress. Review an uncertain result in Sonarr before taking further action.
 
-Replay checks pending imports every minute during the first 24 hours. These checks update in-memory slots without submitting requests or running retention. Refresh the guide in Silo to pick up changes to previously unavailable listings.
+Replay checks pending imports every minute during the first 24 hours. A verified import updates the affected schedules in SQLite without submitting requests or running retention. Refresh the guide in Silo to pick up changes to previously unavailable listings.
 
 ### Sync Replay’s guide to Silo
 
@@ -167,7 +171,7 @@ Silo refreshes the M3U channel list and XMLTV program listings separately. A pla
 2. In **Settings → Connections → Silo**, save a Silo connection with an API key that has permission to list TV guide sources, refresh them and read the resulting jobs.
 3. In **Settings → Channels → Automatic guide sync**, select that XMLTV source by name and click **Save changes**. This setting appears only after you save the Silo server URL and API key. Choose **Off** to disable it.
 
-Replay asks Silo to read the selected guide after publishing a nonempty schedule, including after a restart or an import that rebuilds playback. **Sync now** retries the current published schedule without fetching upstream listings or running requests. Check the timestamp and published counts under **Automatic guide sync**. Only enabled, mapped channels count. If Silo holds an import, it keeps the previous listings. Review the source in Silo before trying again. Replay never forces an import. Keep Silo’s scheduled refresh as a backup.
+Replay asks Silo to read the selected guide after publishing a changed, nonempty schedule or selecting a new sync target. **Sync now** retries the current published schedule without fetching upstream listings or running requests. Check the timestamp and published counts under **Automatic guide sync**. Only enabled, mapped channels count. If Silo holds an import, it keeps the previous listings. Review the source in Silo before trying again. Replay never forces an import. Keep Silo’s scheduled refresh as a backup.
 
 ### Notify Silo about imports
 

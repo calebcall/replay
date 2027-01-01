@@ -243,3 +243,13 @@ def clear():
     with lock, closing(connect()) as db, db:
         for table in ("sources", "channels", "programs"):
             db.execute(f"DELETE FROM {table}")
+
+
+def catalog(source):
+    with closing(connect()) as db:
+        return dict(
+            db.execute(
+                "SELECT id,name FROM channels WHERE source=? ORDER BY rowid",
+                (digest(source),),
+            )
+        )

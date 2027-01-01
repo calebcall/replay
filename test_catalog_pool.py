@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import broadcast
 import catalog_pool
+import manager
 import providers
 from library import schedule_alternates
 from test_broadcast import slot
@@ -18,7 +19,7 @@ class CatalogPoolTests(TestCase):
         self.enterContext(patch.object(providers, "roots", return_value=self.roots))
         self.enterContext(patch.object(providers, "is_shared", return_value=True))
         self.api = self.enterContext(patch.object(providers, "api"))
-        self.enterContext(patch.dict(catalog_pool.cached, clear=True))
+        self.enterContext(patch.object(manager, "DATA", self.local))
         self.target = slot()
         self.feed = {"a": {"slots": [self.target]}}
         self.rules = {"a": "smart"}
