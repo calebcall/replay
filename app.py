@@ -96,6 +96,27 @@ def restore():
         return fetched + interval - now
 
 
+class SiloUnavailable(Exception):
+    """A transient failure while reading Silo during guide matching."""
+
+
+def resolve_silo(matcher, slot, retries):
+    # Only retry read-only matching. A request submission may already have succeeded.
+    while True:
+        try:
+            matcher.resolve(slot)
+            return
+        except requests.exceptions.SSLError:
+            raise
+        except (requests.ConnectionError, requests.Timeout) as exc:
+            delay = next(retries, None)
+            if delay is None or connections.stale():
+                raise SiloUnavailable from exc
+            progress.stage(f"Waiting for Silo · retrying in {delay}s")
+            time.sleep(delay)
+            progress.stage("Matching your library")
+
+
 def match_slots(result, prior, recheck, verify_missing, forced, result_mapping):
     """Compare guide fields before resolving titles. Reuse matching work across scans."""
     unresolved = []
@@ -133,9 +154,14 @@ def match_slots(result, prior, recheck, verify_missing, forced, result_mapping):
             {k: v["tmdb"] for k, v in result_mapping.items() if "tmdb" in v}
         )
     failures = 0
+    # Share the retry budget across the entire scan.
+    retries = iter((5, 10, 15))
     for s in unresolved:
-        try:
+        if files:
             matcher.resolve(s)
+            continue
+        try:
+            resolve_silo(matcher, s, retries)
         except requests.HTTPError as e:
             if e.response.status_code not in (404, 409, 422):
                 raise
@@ -465,6 +491,7 @@ def refresh(delay=None):
     if delay:
         progress.stop()
         wait_for_refresh(delay)
+    retry_delay = 60
     while True:
         connections.snapshot()
         source = connections.get("XMLTV", "")
@@ -495,8 +522,14 @@ def refresh(delay=None):
             with closing(manager.connect()) as db:
                 delay = manager.load(db, "refresh_seconds", delay)
             delay = refresh_once(source, delay)
+            retry_delay = 60
         except Exception as exc:
-            problem = feed.problem(exc)
+            if isinstance(exc, SiloUnavailable):
+                delay = min(delay, retry_delay)
+                retry_delay = min(900, retry_delay * 2)
+                problem = "Silo unavailable during matching, retrying automatically"
+            else:
+                problem = feed.problem(exc)
             logging.error("Refresh failed (%s): %s", type(exc).__name__, problem)
             try:
                 with closing(manager.connect()) as db:

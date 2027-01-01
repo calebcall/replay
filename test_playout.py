@@ -8,6 +8,8 @@ from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
 
+import requests
+
 import app
 import blocks
 import connections
@@ -94,6 +96,65 @@ class PlayoutTests(TestCase):
 
     def refresh(self):
         app.refresh_once(self.source, 21600)
+
+    def test_silo_restart_retries_only_interrupted_lookup(self):
+        self.resolve.side_effect = [
+            None,
+            requests.ConnectionError(),
+            requests.Timeout(),
+            requests.ConnectionError(),
+            None,
+            None,
+            None,
+        ]
+        with patch.object(app.time, "sleep") as sleep:
+            self.refresh()
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], [5, 10, 15])
+        self.assertEqual(
+            [c.args[0]["episode"] for c in self.resolve.call_args_list],
+            [1, 2, 2, 2, 2, 1, 2],
+        )
+        self.ensure.assert_called_once()
+        self.build.assert_called_once()
+        self.assertFalse(app.problem)
+
+    def test_outage_does_not_take_down_guide_or_wait_six_hours(self):
+        self.refresh()
+        previous = self.client.get("/guide.xml").data
+        self.ensure.return_value = self.now
+        self.titles["b"] = "New title"
+        self.resolve.side_effect = requests.ConnectionError("private details")
+        with (
+            patch.object(app.time, "sleep"),
+            patch.object(
+                app, "wait_for_refresh", side_effect=[None, KeyboardInterrupt]
+            ) as wait,
+            self.assertLogs(level="ERROR") as logs,
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            app.refresh(delay=0)
+        self.assertEqual([c.args[0] for c in wait.call_args_list], [60, 120])
+        self.assertIn("Silo", app.problem)
+        self.assertNotIn("private details", str(logs.output))
+        self.assertEqual(self.client.get("/guide.xml").data, previous)
+        self.assertFalse(manager.load(self.db, "report", {})["scan_valid"])
+        self.resolve.side_effect = lambda s: s.update(path="video.mkv", status="Ready")
+        self.refresh()
+        self.assertFalse(app.problem)
+        self.assertTrue(manager.load(self.db, "report", {})["scan_valid"])
+        self.assertIn(b"New title", self.client.get("/guide.xml").data)
+
+    def test_denied_silo_key_is_not_retried(self):
+        response = requests.Response()
+        response.status_code = 403
+        self.resolve.side_effect = requests.HTTPError(response=response)
+        with (
+            patch.object(app.time, "sleep") as sleep,
+            self.assertRaises(requests.HTTPError),
+        ):
+            self.refresh()
+        sleep.assert_not_called()
+        self.resolve.assert_called_once()
 
     def test_restore_uses_original_deadline_without_a_build_or_sync(self):
         self.refresh()
