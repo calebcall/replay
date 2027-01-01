@@ -33,7 +33,16 @@ async function followBuild() {
     const sync = state.guide_sync;
     if (result && sync) {
       result.dataset.state = sync.state;
-      result.textContent = sync.message + (sync.at ? " · " + new Date(sync.at * 1000).toLocaleString() : "");
+      result.textContent = sync.message;
+      if (sync.at) {
+        const stamp = document.createElement("time");
+        const date = new Date(sync.at * 1000);
+        stamp.dateTime = date.toISOString();
+        stamp.textContent = date.toLocaleString([], {
+          month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+        });
+        result.append(" ", stamp);
+      }
       if (!state.building && sync.state === "busy") {
         await new Promise((done) => setTimeout(done, 1000));
         continue;

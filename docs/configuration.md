@@ -164,10 +164,10 @@ Replay checks pending imports every minute during the first 24 hours. These chec
 Silo refreshes the M3U channel list and XMLTV program listings separately. A playlist refresh can leave older listings in the guide even when the stream plays the right program.
 
 1. Add Replay’s `guide.xml` as an enabled XMLTV source in Silo. Enable the channels you want in the playlist and check their guide IDs.
-2. In **Settings → Connections → Silo**, test a Silo connection with permission to list TV guide sources, refresh them and read the resulting jobs.
-3. Under **Automatic guide sync**, select that XMLTV source by name and save. Choose **Off** to disable it.
+2. In **Settings → Connections → Silo**, save a Silo connection with an API key that has permission to list TV guide sources, refresh them and read the resulting jobs.
+3. In **Settings → Channels → Automatic guide sync**, select that XMLTV source by name and click **Save channels**. This setting appears only after you save the Silo server URL and API key. Choose **Off** to disable it.
 
-Replay asks Silo to read the selected guide after publishing a nonempty schedule, including after a restart or an import that rebuilds playback. **Sync now** retries the current published schedule without fetching upstream listings or running requests. Check the timestamp and published counts in the Silo connection. Only enabled, mapped channels count. If Silo holds an import, it keeps the previous listings. Review the source in Silo before trying again. Replay never forces an import. Keep Silo’s scheduled refresh as a backup.
+Replay asks Silo to read the selected guide after publishing a nonempty schedule, including after a restart or an import that rebuilds playback. **Sync now** retries the current published schedule without fetching upstream listings or running requests. Check the timestamp and published counts under **Automatic guide sync**. Only enabled, mapped channels count. If Silo holds an import, it keeps the previous listings. Review the source in Silo before trying again. Replay never forces an import. Keep Silo’s scheduled refresh as a backup.
 
 ### Notify Silo about imports
 

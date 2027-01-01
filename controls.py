@@ -10,6 +10,7 @@ from flask import abort, flash, redirect, render_template, request
 import access
 import connections
 import filler
+import guide_sync
 import history
 import integrations
 import manager
@@ -22,7 +23,20 @@ wake = threading.Event()
 force = threading.Event()
 
 
+def silo_guides():
+    if not integrations.configured("silo"):
+        abort(400, "Connect Silo before choosing a guide.")
+    try:
+        return guide_sync.sources(connections.view.get())
+    except guide_sync.SyncError as exc:
+        abort(502, str(exc))
+
+
 def register(app):
+    @app.get("/silo-guides.json")
+    def available_guides():
+        return {"items": silo_guides()}, 200, {"Cache-Control": "no-store"}
+
     @app.get("/silo-playlists.json")
     def silo_playlists():
         if not integrations.configured("silo"):
@@ -259,6 +273,23 @@ def register(app):
                             if section == "playback"
                             else "Check the numeric limits, provider choices and ID mappings.",
                         )
+                    if section == "channels" and "guide_source" in request.form:
+                        if not integrations.configured("silo"):
+                            abort(400, "Connect Silo before choosing a guide.")
+                        guide = request.form["guide_source"]
+                        saved = cfg.get("silo_guide", "")
+                        if request.form.get("original_guide", saved) != saved:
+                            abort(409, "Guide selection changed. Reload before saving.")
+                        if (
+                            guide
+                            and guide != saved
+                            and not any(row["id"] == guide for row in silo_guides())
+                        ):
+                            abort(
+                                400,
+                                "Choose an enabled Silo guide or turn off guide sync.",
+                            )
+                        new["silo_guide"] = guide
                     with integrations.lock:
                         if connections.stale():
                             abort(

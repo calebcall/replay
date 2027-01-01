@@ -4,10 +4,13 @@ import logging
 import re
 import threading
 import time
+from contextlib import closing
 
 import requests
 
 import connections
+import integrations
+import manager
 
 pending = threading.Event()
 last = None
@@ -66,8 +69,7 @@ def sources(values):
     ]
 
 
-def refresh(values):
-    source = values["SILO_GUIDE_ID"]
+def refresh(values, source):
     if not any(row["id"] == source for row in sources(values)):
         raise SyncError(
             "The saved guide is missing or disabled. Check the guide source in Silo."
@@ -120,16 +122,20 @@ def refresh(values):
 
 
 def target():
-    return connections.get("SILO_URL"), connections.get("SILO_GUIDE_ID")
+    if not integrations.configured("silo"):
+        return None, None
+    with closing(manager.connect()) as db:
+        return connections.get("SILO_URL"), manager.settings(db).get("silo_guide")
 
 
 def status():
-    if not target()[1]:
+    key = target()
+    if not key[1]:
         return None
     if pending.is_set():
         return {"state": "busy", "message": "Syncing the TV guide with Silo…"}
     result = last
-    return result[1] if result and result[0] == target() else None
+    return result[1] if result and result[0] == key else None
 
 
 def enqueue():
@@ -141,16 +147,20 @@ def run():
     """Serialize refreshes. A newer publication during a job gets one more read."""
     global last
     while pending.wait():
-        values = connections.current
-        key = values.get("SILO_URL"), values.get("SILO_GUIDE_ID")
-        last = (key, {"state": "busy", "message": "Syncing the TV guide with Silo…"})
-        pending.clear()
-        if values is not connections.current:
-            continue
-        if not key[1]:
-            continue
+        connections.snapshot()
+        key = None
         try:
-            state, message = refresh(values)
+            try:
+                key = target()
+                if not key[1] or connections.stale():
+                    continue
+                last = (
+                    key,
+                    {"state": "busy", "message": "Syncing the TV guide with Silo…"},
+                )
+            finally:
+                pending.clear()
+            state, message = refresh(connections.view.get(), key[1])
         except SyncError as exc:
             state, message = "error", str(exc)
         except Exception:

@@ -43,17 +43,6 @@ button:disabled{cursor:wait;opacity:.6}
 {% if row.id=='silo' %}
 <small>Use the server address without /api/v2. Test the connection to find profiles available to this key.</small>
 <label hidden>Silo profile<select name="profile"><option value="{{profile}}"></option></select></label>
-<div class="field-help">
-<label>Automatic guide sync<select name="guide_source">
-<option value="">Off</option>
-{% if guide_source %}<option value="{{guide_source}}" selected>Saved guide</option>{% endif %}
-</select></label>
-<small data-guide-hint>Test the connection to find Silo’s XMLTV guides.</small>
-{% if guide_source %}
-<div class="actions"><button type="button" id="sync-guide">Sync now</button></div>
-<output id="sync-result" role="status"></output>
-{% endif %}
-</div>
 {% endif %}
 {% if row.quality %}
 <div class="field-help"><label>Instance type<select name="instance"><option value="shared">Shared library</option><option value="dedicated" {{'selected' if row.dedicated}}>Dedicated to Replay</option></select></label>

@@ -86,7 +86,7 @@ function renderLineup() {
   removal.dataset.scope = scope;
   removal.hidden = clean.disabled = !removed.length;
   byId('clear-channels').disabled = selected.size > 0;
-  filter.form.querySelector('.save button').disabled = !selected.size && !original.length;
+  filter.form.querySelector('.save button').disabled = !selected.size && !original.length && !byId('guide-source');
   filterLineup();
 }
 filter.oninput = filterLineup;
@@ -167,6 +167,53 @@ async function loadCatalog() {
 loadCatalog();
 addEventListener('guide-updated', loadCatalog);
 {% if configured('silo') %}
+const guide = byId('guide-source'), guideHint = byId('guide-hint');
+const savedGuide = guide.form.elements.original_guide.value;
+const syncButton = byId('sync-guide'), syncResult = byId('sync-result');
+function guideChanged() {
+  if (syncButton) syncButton.hidden = syncResult.hidden = guide.value !== savedGuide;
+}
+guide.onchange = guideChanged;
+(async () => {
+  try {
+    const response = await fetch('./silo-guides.json');
+    if (!response.ok) throw Error();
+    const {items} = await response.json();
+    for (const item of items) {
+      if (item.id === savedGuide) guide.options[1].text = item.name;
+      else guide.add(new Option(item.name, item.id));
+    }
+    guide.disabled = !savedGuide && !items.length;
+    if (savedGuide && !items.some(item => item.id === savedGuide)) {
+      guide.options[1].text = 'Saved guide unavailable';
+      guideHint.textContent = 'Choose another guide or turn off sync.';
+    } else {
+      guideHint.textContent = items.length
+        ? 'Choose the source that reads Replay’s guide.xml.'
+        : 'Add and enable Replay’s XMLTV source in Silo first.';
+    }
+  } catch {
+    guide.disabled = !savedGuide;
+    guideHint.textContent = 'Unable to load guides. Check the Silo connection and TV permissions.';
+  }
+})();
+if (syncButton) syncButton.onclick = async () => {
+  syncButton.disabled = true;
+  syncResult.dataset.state = 'busy';
+  syncResult.textContent = 'Syncing the TV guide with Silo…';
+  try {
+    const data = new FormData();
+    data.set('csrf', guide.form.elements.csrf.value);
+    const response = await fetch('./silo-guide/sync', {method: 'POST', body: data});
+    if (response.status !== 202) throw Error();
+    await followBuild();
+  } catch {
+    syncResult.dataset.state = 'error';
+    syncResult.textContent = 'Couldn’t sync. Check that Replay has a current guide and reload the page.';
+  } finally {
+    syncButton.disabled = false;
+  }
+};
 (async()=>{
  try{
   const response=await fetch('./silo-playlists.json');

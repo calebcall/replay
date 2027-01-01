@@ -148,6 +148,25 @@ if(location.hash==='#missing' && !location.search)location.replace('./requests?v
 <small>Skip retention for Replay downloads from the removed channels. Files needed elsewhere and pinned files stay protected. Deletion requires two complete scans at least an hour apart and follows your automatic cleanup setting. {% if cleanup=='false' %}Dry run is on. No files will be deleted.{% endif %}</small>
 </div>
 </section>
+{% if configured('silo') %}
+{% set guide_source = cfg.get('silo_guide','') %}
+<section class="setting" id="guide-sync">
+<div><h2>Automatic guide sync</h2><p>Refresh Silo’s listings whenever Replay publishes a schedule.</p></div>
+<div><div class="field-help">
+<input type="hidden" name="original_guide" value="{{guide_source}}">
+<label for="guide-source">Silo XMLTV source</label>
+<div class="guide-controls">
+<select name="guide_source" id="guide-source" aria-describedby="guide-hint">
+<option value="">Off</option>
+{% if guide_source %}<option value="{{guide_source}}" selected>Saved guide</option>{% endif %}
+</select>
+{% if guide_source %}<button type="button" id="sync-guide">Sync now</button>{% endif %}
+</div>
+<small id="guide-hint">Loading Silo guides…</small>
+{% if guide_source %}<output id="sync-result" role="status"></output>{% endif %}
+</div></div>
+</section>
+{% endif %}
 <dialog id="channel-picker" aria-labelledby="picker-title">
 <h2 id="picker-title">Add channels</h2>
 <label>Search the guide<input type="search" id="find" autofocus placeholder="Channel name or XMLTV ID"></label>

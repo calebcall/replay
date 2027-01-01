@@ -1310,6 +1310,13 @@ button[aria-busy="true"]::after {
 #manual-channels span small, #channel-results span small {display:block;font-weight:500;font-size:12px}
 #channel-count {margin-left:6px;font-weight:500;letter-spacing:0}
 .lineup-tools {margin:24px 0 10px}
+.guide-controls {display:flex;gap:12px}
+.admin .guide-controls select {flex:1;min-width:0;margin-top:0}
+#sync-result {font-size:13px;color:var(--quiet)}
+#sync-result time {display:inline-block;color:var(--quiet)}
+#sync-result[data-state=success] {color:#91dec5}
+#sync-result[data-state=warning] {color:#f3c784}
+#sync-result[data-state=error] {color:#ff9797}
 #manual-channels, #removal-options, #empty-lineup {margin-top:18px}
 #browse-channels, #add-selection {background:var(--accent);color:black;border-color:transparent}
 #add-selection:disabled, #channels-section ~ .save button:disabled {opacity:.5;cursor:default}

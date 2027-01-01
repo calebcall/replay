@@ -18,7 +18,6 @@ from urllib3.exceptions import HTTPError as StreamError
 
 import connections
 import feed
-import guide_sync
 import manager
 import migration
 import providers
@@ -73,6 +72,23 @@ def restore():
         if not data:
             raise RuntimeError("Missing saved Replay configuration")
         connections.current = json.loads(cipher().decrypt(data.encode()))
+        # Move the original sync choice to the channel settings once, before startup.
+        if "SILO_GUIDE_ID" in connections.current:
+            guide = connections.current.pop("SILO_GUIDE_ID")
+            config = manager.load(db, "config", {})
+            if guide:
+                config.setdefault("silo_guide", guide)
+            encrypted = (
+                cipher().encrypt(json.dumps(connections.current).encode()).decode()
+            )
+            with db:
+                db.executemany(
+                    "INSERT OR REPLACE INTO settings VALUES (?,?)",
+                    [
+                        ("config", json.dumps(config)),
+                        ("connections", json.dumps(encrypted)),
+                    ],
+                )
         connections.snapshot()
         settings = manager.settings(db)
         print(
@@ -112,7 +128,7 @@ def keys(name):
     if name in QUALITY:
         keys.extend([prefix + "_ROOT", prefix + "_SHARED", prefix + "_DEDICATED"])
     if name == "silo":
-        keys.extend(["PROFILE_ID", "SILO_GUIDE_ID"])
+        keys.append("PROFILE_ID")
     return keys
 
 
@@ -156,8 +172,6 @@ def proposal(name, form):
     changes = {fields[0]: url, fields[1]: key}
     if name == "silo":
         changes["PROFILE_ID"] = form.get("profile", "").strip()
-        saved = connections.get("SILO_GUIDE_ID", "") if url == old.rstrip("/") else ""
-        changes["SILO_GUIDE_ID"] = form.get("guide_source", saved).strip()
     if name in QUALITY:
         mode = form.get("instance", "shared")
         if mode not in ("shared", "dedicated"):
@@ -304,15 +318,7 @@ def discover_silo(values):
             message = "This key cannot use the selected profile. " + message
         return dict(message=message, silo_profiles=profiles, selected_profile="")
     fetch("/catalog/filters", {**auth, "X-Profile-Id": selected})
-    # TV admin access is optional for catalog matching and requests.
-    try:
-        guides = guide_sync.sources(dict(values, PROFILE_ID=selected))
-        guide_warning = ""
-    except guide_sync.SyncError as exc:
-        guides, guide_warning = [], str(exc)
     return dict(
-        guides=guides,
-        guide_warning=guide_warning,
         message="Connected to Silo as " + profile["name"],
         silo_profiles=profiles,
         selected_profile=selected,
@@ -430,6 +436,11 @@ def save(
                 "INSERT OR REPLACE INTO settings VALUES(?,?)", (k, json.dumps(v))
             )
 
+        if name == "silo" and connections.get("SILO_URL") != settings.get("SILO_URL"):
+            # A guide ID belongs to one server, even when the next server reuses it.
+            cfg = manager.load(db, "config", {})
+            if cfg.pop("silo_guide", None):
+                write("config", cfg)
         if request_form is not None:
             cfg = manager.section_settings(
                 manager.settings(db), request_form, "requests"
@@ -577,18 +588,6 @@ def register(app, wake):
                             if not result["selected_profile"]:
                                 return jsonify(result), 409
                             changes["PROFILE_ID"] = result["selected_profile"]
-                            selected = changes["SILO_GUIDE_ID"]
-                            if (
-                                action == "save"
-                                and selected
-                                and not any(
-                                    row["id"] == selected for row in result["guides"]
-                                )
-                            ):
-                                raise providers.Hold(
-                                    result["guide_warning"]
-                                    or "Choose an enabled Silo guide or turn off guide sync."
-                                )
                     if action == "test":
                         if name in QUALITY:
                             remember_options(name, changes, result)
@@ -690,5 +689,4 @@ def register(app, wake):
             missing_channels=missing,
             interval=interval,
             profile=connections.get("PROFILE_ID", ""),
-            guide_source=connections.get("SILO_GUIDE_ID", ""),
         )
