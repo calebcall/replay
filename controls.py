@@ -250,6 +250,7 @@ def register(app):
                         if section is not None and section not in (
                             "channels",
                             "playback",
+                            "zone",
                         ):
                             abort(400)
                         if section:
@@ -269,8 +270,10 @@ def register(app):
                             400,
                             "Could not read the channel lineup. Reload Settings and try again."
                             if section == "channels"
-                            else "Check the schedule, resync time and time zone."
+                            else "Check the schedule and resync time. Daily resync needs a time zone in Settings → Account."
                             if section == "playback"
+                            else "Choose a time zone from the list."
+                            if section == "zone"
                             else "Check the numeric limits, provider choices and ID mappings.",
                         )
                     if section == "channels" and "guide_source" in request.form:
@@ -307,7 +310,7 @@ def register(app):
                         ) != ", ".join(cfg["channels"]):
                             abort(409, "Channels changed. Reload before saving.")
                         expedite = False
-                        if section != "playback":
+                        if section not in ("playback", "zone"):
                             source = request.form.get(
                                 "silo_source", cfg.get("silo_source", "")
                             )
@@ -352,6 +355,8 @@ def register(app):
                     if "pin" in request.form
                     else "./settings#playback"
                     if request.form.get("section") == "playback"
+                    else "./settings#time-zone"
+                    if request.form.get("section") == "zone"
                     else "./settings",
                     303,
                 )
@@ -390,7 +395,7 @@ def register(app):
                 options=manager.OPTIONS,
                 limits=manager.LIMITS,
                 zones=manager.RESYNC_ZONES,
-                limit_zone=manager.limit_zone(cfg),
+                zone=manager.zone(cfg),
                 configured=integrations.configured,
                 mapping=json.dumps(cfg["mapping"], indent=2),
                 report=report,

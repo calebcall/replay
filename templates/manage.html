@@ -14,7 +14,7 @@
 {% if page=='requests' %}
 <div class="stats" role="group" aria-label="Request summary">
 <div class="stat"><small>Total requests</small><strong>{{stats.lifetime}}</strong>{{counts.deletions}} removed</div>
-<div class="stat"><small>Requests today</small><strong>{{stats.today}} <span>out of {{cfg.daily or 'Unlimited'}}</span></strong>Resets at midnight · {{limit_zone}}</div>
+<div class="stat"><small>Requests today</small><strong>{{stats.today}} <span>out of {{cfg.daily or 'Unlimited'}}</span></strong>Resets at midnight · {{zone}}</div>
 <div class="stat"><small>In progress</small><strong>{{stats.pending}}</strong>{{stats.failed}} failed · {{stats.review}} to review</div>
 <div class="stat"><small>Managed storage</small><strong>{{'%.2f'|format(stats.used/1e9)}} GB <span>of {{cfg.budget}} GB</span></strong>{{stats.candidates}} cleanup candidate{{'s' if stats.candidates != 1}}</div>
 </div>
@@ -184,34 +184,15 @@ if(location.hash==='#missing' && !location.search)location.replace('./requests?v
 <option value="{{value}}" {{'selected' if cfg.timing==value}}>{{title}}</option>{% endfor %}</select></label>
 <div id="daily-sync" class="field-help" {{'hidden' if cfg.timing!='daily'}}>
 <label>Resync at<input type="time" name="resync_time" required value="{{cfg.resync_time}}"></label>
-<label>Time zone<select name="resync_zone" id="resync-zone" {{'required' if cfg.timing=='daily'}}>
-{% if cfg.resync_zone not in zones %}<option value="" selected>Choose a time zone</option>{% endif %}
-{% for zone in zones %}<option {{'selected' if zone==cfg.resync_zone}}>{{zone}}</option>{% endfor %}
-</select></label>
-{% if cfg.resync_zone not in zones %}<small>Your previous setting uses the server clock. Choose a time zone and save the schedule.</small>{% endif %}
-<small>Replay realigns at the first broadcast start at or after this time in the selected zone. The schedule is shared by all viewers.</small>
+{% if cfg.resync_zone not in zones %}<small>Your previous setting uses the server clock. Choose a time zone in <a href="./settings#time-zone">Account</a> before saving the schedule.</small>
+{% else %}<small>Replay realigns at the first broadcast start at or after this time in {{zone}}. Change the time zone in <a href="./settings#time-zone">Account</a>. The schedule is shared by all viewers.</small>{% endif %}
 </div></div></section>
 <script>
-// Offer a shortcut without changing the saved zone when a viewer travels.
-function offerDeviceZone(zone) {
-  const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const local = Array.from(zone.options).find(option => option.value === detected);
-  if (local) {
-    const saved = zone.value;
-    local.label = detected + ' (this device)';
-    if (zone.options[0].value === '') zone.options[0].after(local);
-    else zone.prepend(local);
-    zone.value = saved;
-  }
-}
 {
   const timing = document.getElementById('timing');
-  const zone = document.getElementById('resync-zone');
   timing.onchange = () => {
     document.getElementById('daily-sync').hidden = timing.value !== 'daily';
-    zone.required = timing.value === 'daily';
   };
-  offerDeviceZone(zone);
 }
 </script>
 <div class="save"><button>Save schedule</button></div></form>{% if admin %}<section id="filler" class="setting"><div><h2>Broadcast filler</h2>
@@ -223,12 +204,8 @@ function offerDeviceZone(zone) {
 <div id="operation"><section id="providers" class="setting"><div><h2>Request providers</h2><p>Set up services in <a href="./providers#sonarr">Connections</a>. Sonarr requests episodes. Silo and Seerr request whole seasons.</p></div><div>
 <label>Automatic requests<select name="AUTO_REQUEST"><option value="false">Off · manual requests only</option><option value="true" {{'selected' if auto}}>On · request confident matches</option></select></label>
 <div class="fields">{% for k,opts in options.items() %}<label>{{'TV shows' if k=='series' else 'Movies'}}<select name="{{k}}">{% for opt in opts %}<option value="{{opt}}" {{'disabled' if opt!="off" and not configured(opt)}} {{'selected' if cfg[k]==opt and (opt=='off' or configured(opt))}}>{{opt|capitalize}}</option>{% endfor %}</select></label>{% endfor %}</div>
-</div></section><section class="setting"><div><h2>Request limits</h2><p>Set requests per day to <strong>0</strong> for no daily limit. The count resets at midnight in the selected time zone. The storage limit still applies.</p></div><div>
+</div></section><section class="setting"><div><h2>Request limits</h2><p>Set requests per day to <strong>0</strong> for no daily limit. The count resets at midnight in {{zone}}. Change the time zone in <a href="./settings#time-zone">Account</a>. The storage limit still applies.</p></div><div>
 <div class="fields">{% for k,title in [('hours','Lookahead · hours'),('daily','Requests per day')] %}<label>{{title}}<input name="{{k}}" type="number" required min="{{limits[k][0]}}" max="{{limits[k][1]}}" value="{{cfg[k]}}"></label>{% endfor %}</div>
-<label>Daily limit time zone<select name="limit_zone" id="limit-zone" required>
-{% for zone in zones %}<option {{'selected' if zone==limit_zone}}>{{zone}}</option>{% endfor %}
-</select></label>
-<script>offerDeviceZone(document.getElementById('limit-zone'));</script>
 </div></section>
 <section class="setting"><div><h2>Storage &amp; cleanup</h2><p>Retention starts after the last airing. Cleanup requires two complete scans at least an hour apart.</p></div><div>
 <div class="fields">{% for k,title in [('budget','Storage limit · GB'),('grace','Retention · hours')] %}<label>{{title}}<input name="{{k}}" type="number" required min="{{limits[k][0]}}" max="{{limits[k][1]}}" value="{{cfg[k]}}"></label>{% endfor %}</div>
@@ -248,6 +225,29 @@ function offerDeviceZone(zone) {
 <form action="./preferences" method="post" class="palette"><input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="field" value="accent">
 {% for name,color in accents.items() %}<button name="value" value="{{name}}" aria-label="{{name}}" title="{{name}}" aria-pressed="{{'true' if color==accent else 'false'}}" style="background:{{color}}">{{'✓' if color==accent else ''}}</button>{% endfor %}
 </form></section>
+<section id="time-zone" class="setting"><div><h2>Time zone</h2><p>Sets the daily resync time and when the daily request limit resets. Shared by all viewers. Replay follows the zone’s daylight saving rules.</p></div>
+<form method="post" action="./manage"><input type="hidden" name="csrf" value="{{session.csrf}}"><input type="hidden" name="section" value="zone">
+<label>Time zone<select name="resync_zone" id="site-zone" required>
+{% if cfg.resync_zone not in zones %}<option value="" selected>Choose a time zone</option>{% endif %}
+{% for name in zones %}<option {{'selected' if name==cfg.resync_zone}}>{{name}}</option>{% endfor %}
+</select></label>
+{% if cfg.resync_zone not in zones %}<small>Your previous setting uses the server clock. Choose a time zone and save.</small>{% endif %}
+<p><button>Save time zone</button></p></form></section>
+<script>
+{
+  // Offer a shortcut without changing the saved zone when a viewer travels.
+  const zone = document.getElementById('site-zone');
+  const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const local = Array.from(zone.options).find(option => option.value === detected);
+  if (local) {
+    const saved = zone.value;
+    local.label = detected + ' (this device)';
+    if (zone.options[0].value === '') zone.options[0].after(local);
+    else zone.prepend(local);
+    zone.value = saved;
+  }
+}
+</script>
 {% include 'access-settings.html' %}
 </div><script>
 {% include 'channels.js' %}

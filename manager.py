@@ -100,29 +100,21 @@ def section_settings(cfg, form, section):
         return dict(cfg, channels=selected)
     fields = {
         "channels": ("channels",),
-        "playback": ("timing", "resync_time", "resync_zone"),
-        "requests": (
-            "series",
-            "movie",
-            "hours",
-            "daily",
-            "limit_zone",
-            "grace",
-            "budget",
-            "mapping",
-        ),
+        "playback": ("timing", "resync_time"),
+        # One shared zone for every local time: daily resync and the request limit.
+        "zone": ("resync_zone",),
+        "requests": ("series", "movie", "hours", "daily", "grace", "budget", "mapping"),
     }[section]
     data = dict(
         cfg, channels=",".join(cfg["channels"]), mapping=json.dumps(cfg["mapping"])
     )
-    # Older forms have no limit zone. The saved or inherited zone then stays.
-    data.update({k: form[k] for k in fields if k != "limit_zone" or k in form})
+    data.update({k: form[k] for k in fields})
     # A legacy server-clock selection must not block changes to other sections.
     # Only the fields for this section are copied back to the saved config.
-    if section != "playback":
+    if section not in ("playback", "zone"):
         data["resync_zone"] = DEFAULT["resync_zone"]
     checked = validate(data, require_channels=section == "channels")
-    return {**cfg, **{k: checked[k] for k in fields if k in checked}}
+    return {**cfg, **{k: checked[k] for k in fields}}
 
 
 def validate(data, *, require_channels=True):
@@ -143,10 +135,6 @@ def validate(data, *, require_channels=True):
         cfg["resync_zone"] = DEFAULT["resync_zone"]
     if cfg["resync_zone"] not in RESYNC_ZONES:
         raise ValueError("resync_zone")
-    if data.get("limit_zone"):
-        if data["limit_zone"] not in RESYNC_ZONES:
-            raise ValueError("limit_zone")
-        cfg["limit_zone"] = data["limit_zone"]
     cfg["channels"] = sorted(
         set(x.strip() for x in data["channels"].split(",") if x.strip())
     )
@@ -799,16 +787,14 @@ def request_once(db, key, tid):
         raise providers.Hold("Already requested, settings changed or limit reached")
 
 
-def limit_zone(cfg):
-    """Zone whose midnight resets the daily request count."""
-    for zone in (cfg.get("limit_zone"), cfg.get("resync_zone")):
-        if zone in RESYNC_ZONES:
-            return zone
-    return "UTC"
+def zone(cfg):
+    """The installation's time zone. A legacy server-clock value counts as UTC."""
+    saved = cfg.get("resync_zone")
+    return saved if saved in RESYNC_ZONES else "UTC"
 
 
 def day_start(now, cfg):
-    local = datetime.fromtimestamp(now, ZoneInfo(limit_zone(cfg)))
+    local = datetime.fromtimestamp(now, ZoneInfo(zone(cfg)))
     return int(local.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
 
 

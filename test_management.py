@@ -194,25 +194,27 @@ class Management(TestCase):
         self.assertEqual(m.day_start(noon_utc, {}), noon_utc - 12 * 3600)
         denver = {"resync_zone": "America/Denver"}
         self.assertEqual(m.day_start(noon_utc, denver), noon_utc - 5 * 3600)
-        # An explicit limit zone wins over the inherited resync zone.
-        tokyo = dict(denver, limit_zone="Asia/Tokyo")
-        self.assertEqual(m.day_start(noon_utc, tokyo), noon_utc - 21 * 3600)
+        # A legacy server-clock value counts as UTC.
+        legacy = {"resync_zone": "localtime"}
+        self.assertEqual(m.day_start(noon_utc, legacy), noon_utc - 12 * 3600)
         # Daylight saving: 2027-07-01 12:00 UTC is 06:00 in Denver.
         self.assertEqual(m.day_start(1814443200, denver), 1814443200 - 6 * 3600)
-        with self.assertRaises(ValueError):
-            m.section_settings(
-                m.settings(self.db),
-                dict(series="off", movie="off", hours="48", daily="2", grace="48",
-                     budget="500", mapping="{}", limit_zone="localtime"),
-                "requests",
-            )
-        saved = m.section_settings(
-            m.settings(self.db),
-            dict(series="off", movie="off", hours="48", daily="2", grace="48",
-                 budget="500", mapping="{}", limit_zone="America/Denver"),
-            "requests",
+        http = signed_in()
+        page = http.get("/settings").get_data(as_text=True)
+        self.assertEqual(page.count('name="resync_zone"'), 1)
+        self.assertNotIn("limit_zone", page)
+        form = dict(csrf=token(http), section="zone")
+        self.assertEqual(
+            http.post("/manage", data=dict(form, resync_zone="localtime")).status_code,
+            400,
         )
-        self.assertEqual(saved["limit_zone"], "America/Denver")
+        saved = http.post("/manage", data=dict(form, resync_zone="America/Denver"))
+        self.assertEqual(saved.location, "./settings#time-zone")
+        self.assertEqual(m.settings(self.db)["resync_zone"], "America/Denver")
+        self.assertIn(
+            "Resets at midnight · America/Denver",
+            http.get("/requests").get_data(as_text=True),
+        )
 
     def test_request_summary_uses_the_daily_limit_across_filters(self):
         http = signed_in()
@@ -375,17 +377,22 @@ class Management(TestCase):
         form = dict(
             csrf=token(http), section="playback", timing="daily", resync_time="00:00"
         )
+        # The schedule cannot be saved until Account has a named zone.
+        self.assertEqual(http.post("/manage", data=form).status_code, 400)
+        account = dict(csrf=token(http), section="zone")
         for zone in ("localtime", ""):
             self.assertEqual(
-                http.post("/manage", data=dict(form, resync_zone=zone)).status_code, 400
+                http.post("/manage", data=dict(account, resync_zone=zone)).status_code,
+                400,
             )
         self.assertEqual(
             http.post(
-                "/manage", data=dict(form, resync_zone="America/Denver")
+                "/manage", data=dict(account, resync_zone="America/Denver")
             ).status_code,
             303,
         )
         self.assertEqual(m.settings(self.db)["resync_zone"], "America/Denver")
+        self.assertEqual(http.post("/manage", data=form).status_code, 303)
 
     def test_action_feedback(self):
         http = signed_in()
