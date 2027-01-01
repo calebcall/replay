@@ -23,7 +23,7 @@ import integrations
 import manager
 
 PUBLIC = {"static", "live", "playlist", "guide"}
-failures = deque()
+failures = {}
 lock = threading.Lock()
 
 
@@ -84,6 +84,23 @@ def proxy_matches(address):
             if any(ip_address(addr[4][0]) == peer for addr in answers):
                 return True
     return False
+
+
+def client():
+    """Group sign-in attempts by network client, so one cannot lock out another."""
+    address = request.remote_addr or ""
+    try:
+        if proxy_matches(address):
+            # Only the configured proxy may name the client. It appends the last hop.
+            forwarded = request.headers.get("X-Forwarded-For", "").split(",")[-1]
+            address = str(ip_address(forwarded.strip()))
+        peer = ip_address(address)
+    except ValueError:
+        return address
+    if peer.version == 6:
+        # One IPv6 host usually controls a whole /64.
+        return str(ip_network((int(peer) >> 64 << 64, 64)).network_address)
+    return str(peer)
 
 
 def identity_header():
@@ -301,19 +318,23 @@ def register(app):
         name = request.form.get("username", "").strip()
         password = request.form.get("password", "")
         now = time.monotonic()
+        source = client()
         with lock:
-            while failures and failures[0] < now - 60:
-                failures.popleft()
-            if len(failures) >= 10:
+            for key in [k for k, v in failures.items() if v[-1] < now - 60]:
+                del failures[key]
+            attempts = failures.setdefault(source, deque())
+            while attempts and attempts[0] < now - 60:
+                attempts.popleft()
+            if len(attempts) >= 10:
                 abort(429, "Wait one minute before signing in again.")
-            failures.append(now)
+            attempts.append(now)
             record = account()
             if record:
                 if (
                     check_password_hash(record["hash"], password)
                     and name == record["name"]
                 ):
-                    failures.clear()
+                    failures.pop(source, None)
                     accepted = True
                 else:
                     accepted = False
@@ -335,7 +356,7 @@ def register(app):
                     )
                     db.commit()
                 if accepted:
-                    failures.clear()
+                    failures.pop(source, None)
         if accepted:
             return login(name)
         return render_template("login.html", setup=False, error=True), 401

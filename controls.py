@@ -358,7 +358,7 @@ def register(app):
             report = manager.load(db, "report", {})
             now = int(time.time())
             activity = (
-                history.page(db, report, request.args, now)
+                history.page(db, report, request.args, now, cfg)
                 if request.path != "/settings"
                 else {}
             )
@@ -390,6 +390,7 @@ def register(app):
                 options=manager.OPTIONS,
                 limits=manager.LIMITS,
                 zones=manager.RESYNC_ZONES,
+                limit_zone=manager.limit_zone(cfg),
                 configured=integrations.configured,
                 mapping=json.dumps(cfg["mapping"], indent=2),
                 report=report,

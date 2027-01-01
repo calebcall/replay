@@ -48,6 +48,61 @@ class AccessTests(TestCase):
         self.client = app.app.test_client()
         access.failures.clear()
 
+    def test_failed_sign_ins_from_one_address_do_not_lock_out_another(self):
+        good = dict(username="admin", password="correct horse battery")
+        owner = app.app.test_client()
+        owner.get("/login")
+        with owner.session_transaction() as state:
+            good["csrf"] = state["csrf"]
+        self.assertEqual(owner.post("/login", data=good).status_code, 303)
+        owner = app.app.test_client()
+        owner.get("/login")
+        with owner.session_transaction() as state:
+            good["csrf"] = state["csrf"]
+        other = {"REMOTE_ADDR": "10.9.9.9"}
+        self.client.get("/login", environ_overrides=other)
+        with self.client.session_transaction() as state:
+            bad = dict(username="x", password="y", csrf=state["csrf"])
+        codes = [
+            self.client.post("/login", data=bad, environ_overrides=other).status_code
+            for _ in range(11)
+        ]
+        self.assertEqual(codes, [401] * 10 + [429])
+        # A forged header from an untrusted peer does not move it to a new bucket.
+        forged = self.client.post(
+            "/login",
+            data=bad,
+            environ_overrides=other,
+            headers={"X-Forwarded-For": "10.1.1.1"},
+        )
+        self.assertEqual(forged.status_code, 429)
+        self.assertEqual(owner.post("/login", data=good).status_code, 303)
+
+    def test_sign_in_limit_uses_the_client_named_by_a_trusted_proxy(self):
+        with patch.dict(connections.current, TRUSTED_PROXIES="10.0.0.1"):
+            connections.snapshot()
+            proxy = {"REMOTE_ADDR": "10.0.0.1"}
+            self.client.get("/login", environ_overrides=proxy)
+            with self.client.session_transaction() as state:
+                bad = dict(username="x", password="y", csrf=state["csrf"])
+
+            def attempt(address):
+                return self.client.post(
+                    "/login",
+                    data=bad,
+                    environ_overrides=proxy,
+                    headers={"X-Forwarded-For": "203.0.113.5, " + address},
+                ).status_code
+
+            for _ in range(10):
+                attempt("198.51.100.7")
+            self.assertEqual(attempt("198.51.100.7"), 429)
+            self.assertNotEqual(attempt("198.51.100.8"), 429)
+            # IPv6 clients share a limit across their /64.
+            for _ in range(10):
+                attempt("2001:db8:1:2::1")
+            self.assertEqual(attempt("2001:db8:1:2:ffff::9"), 429)
+
     def test_gate(self):
         for url in (
             "/",

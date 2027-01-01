@@ -189,9 +189,34 @@ class Management(TestCase):
         self.assertNotIn(b"Missing 01", missing)
         self.assertNotIn(b"Series 12", missing)
 
-    def test_request_summary_uses_the_utc_limit_across_filters(self):
+    def test_daily_limit_resets_at_midnight_in_the_chosen_zone(self):
+        noon_utc = 1798804800  # 2027-01-01 12:00 UTC, 05:00 in Denver
+        self.assertEqual(m.day_start(noon_utc, {}), noon_utc - 12 * 3600)
+        denver = {"resync_zone": "America/Denver"}
+        self.assertEqual(m.day_start(noon_utc, denver), noon_utc - 5 * 3600)
+        # An explicit limit zone wins over the inherited resync zone.
+        tokyo = dict(denver, limit_zone="Asia/Tokyo")
+        self.assertEqual(m.day_start(noon_utc, tokyo), noon_utc - 21 * 3600)
+        # Daylight saving: 2027-07-01 12:00 UTC is 06:00 in Denver.
+        self.assertEqual(m.day_start(1814443200, denver), 1814443200 - 6 * 3600)
+        with self.assertRaises(ValueError):
+            m.section_settings(
+                m.settings(self.db),
+                dict(series="off", movie="off", hours="48", daily="2", grace="48",
+                     budget="500", mapping="{}", limit_zone="localtime"),
+                "requests",
+            )
+        saved = m.section_settings(
+            m.settings(self.db),
+            dict(series="off", movie="off", hours="48", daily="2", grace="48",
+                 budget="500", mapping="{}", limit_zone="America/Denver"),
+            "requests",
+        )
+        self.assertEqual(saved["limit_zone"], "America/Denver")
+
+    def test_request_summary_uses_the_daily_limit_across_filters(self):
         http = signed_in()
-        start = m.utc_day_start(self.now)
+        start = m.day_start(self.now, self.cfg)
         self.db.executemany(
             "INSERT INTO jobs(state,created) VALUES(?,?)",
             [

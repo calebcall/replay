@@ -14,7 +14,7 @@
 {% if page=='requests' %}
 <div class="stats" role="group" aria-label="Request summary">
 <div class="stat"><small>Total requests</small><strong>{{stats.lifetime}}</strong>{{counts.deletions}} removed</div>
-<div class="stat"><small>Requests today</small><strong>{{stats.today}} <span>out of {{cfg.daily or 'Unlimited'}}</span></strong>Resets at 00:00 UTC</div>
+<div class="stat"><small>Requests today</small><strong>{{stats.today}} <span>out of {{cfg.daily or 'Unlimited'}}</span></strong>Resets at midnight · {{limit_zone}}</div>
 <div class="stat"><small>In progress</small><strong>{{stats.pending}}</strong>{{stats.failed}} failed · {{stats.review}} to review</div>
 <div class="stat"><small>Managed storage</small><strong>{{'%.2f'|format(stats.used/1e9)}} GB <span>of {{cfg.budget}} GB</span></strong>{{stats.candidates}} cleanup candidate{{'s' if stats.candidates != 1}}</div>
 </div>
@@ -192,14 +192,8 @@ if(location.hash==='#missing' && !location.search)location.replace('./requests?v
 <small>Replay realigns at the first broadcast start at or after this time in the selected zone. The schedule is shared by all viewers.</small>
 </div></div></section>
 <script>
-{
-  const timing = document.getElementById('timing');
-  const zone = document.getElementById('resync-zone');
-  timing.onchange = () => {
-    document.getElementById('daily-sync').hidden = timing.value !== 'daily';
-    zone.required = timing.value === 'daily';
-  };
-  // Offer a shortcut without changing the shared schedule when a viewer travels.
+// Offer a shortcut without changing the saved zone when a viewer travels.
+function offerDeviceZone(zone) {
   const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const local = Array.from(zone.options).find(option => option.value === detected);
   if (local) {
@@ -209,6 +203,15 @@ if(location.hash==='#missing' && !location.search)location.replace('./requests?v
     else zone.prepend(local);
     zone.value = saved;
   }
+}
+{
+  const timing = document.getElementById('timing');
+  const zone = document.getElementById('resync-zone');
+  timing.onchange = () => {
+    document.getElementById('daily-sync').hidden = timing.value !== 'daily';
+    zone.required = timing.value === 'daily';
+  };
+  offerDeviceZone(zone);
 }
 </script>
 <div class="save"><button>Save schedule</button></div></form>{% if admin %}<section id="filler" class="setting"><div><h2>Broadcast filler</h2>
@@ -220,8 +223,12 @@ if(location.hash==='#missing' && !location.search)location.replace('./requests?v
 <div id="operation"><section id="providers" class="setting"><div><h2>Request providers</h2><p>Set up services in <a href="./providers#sonarr">Connections</a>. Sonarr requests episodes. Silo and Seerr request whole seasons.</p></div><div>
 <label>Automatic requests<select name="AUTO_REQUEST"><option value="false">Off · manual requests only</option><option value="true" {{'selected' if auto}}>On · request confident matches</option></select></label>
 <div class="fields">{% for k,opts in options.items() %}<label>{{'TV shows' if k=='series' else 'Movies'}}<select name="{{k}}">{% for opt in opts %}<option value="{{opt}}" {{'disabled' if opt!="off" and not configured(opt)}} {{'selected' if cfg[k]==opt and (opt=='off' or configured(opt))}}>{{opt|capitalize}}</option>{% endfor %}</select></label>{% endfor %}</div>
-</div></section><section class="setting"><div><h2>Request limits</h2><p>Set requests per UTC day to <strong>0</strong> for no daily limit. The storage limit still applies.</p></div><div>
-<div class="fields">{% for k,title in [('hours','Lookahead · hours'),('daily','Requests per UTC day')] %}<label>{{title}}<input name="{{k}}" type="number" required min="{{limits[k][0]}}" max="{{limits[k][1]}}" value="{{cfg[k]}}"></label>{% endfor %}</div>
+</div></section><section class="setting"><div><h2>Request limits</h2><p>Set requests per day to <strong>0</strong> for no daily limit. The count resets at midnight in the selected time zone. The storage limit still applies.</p></div><div>
+<div class="fields">{% for k,title in [('hours','Lookahead · hours'),('daily','Requests per day')] %}<label>{{title}}<input name="{{k}}" type="number" required min="{{limits[k][0]}}" max="{{limits[k][1]}}" value="{{cfg[k]}}"></label>{% endfor %}</div>
+<label>Daily limit time zone<select name="limit_zone" id="limit-zone" required>
+{% for zone in zones %}<option {{'selected' if zone==limit_zone}}>{{zone}}</option>{% endfor %}
+</select></label>
+<script>offerDeviceZone(document.getElementById('limit-zone'));</script>
 </div></section>
 <section class="setting"><div><h2>Storage &amp; cleanup</h2><p>Retention starts after the last airing. Cleanup requires two complete scans at least an hour apart.</p></div><div>
 <div class="fields">{% for k,title in [('budget','Storage limit · GB'),('grace','Retention · hours')] %}<label>{{title}}<input name="{{k}}" type="number" required min="{{limits[k][0]}}" max="{{limits[k][1]}}" value="{{cfg[k]}}"></label>{% endfor %}</div>

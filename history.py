@@ -8,7 +8,7 @@ PAGE_SIZE = 10
 VIEWS = ("acquisitions", "deletions", "missing")
 
 
-def page(db, report, args, now):
+def page(db, report, args, now, cfg):
     summary = db.execute(
         """SELECT
         count(*) AS lifetime,
@@ -21,7 +21,7 @@ def page(db, report, args, now):
         count(*) FILTER (WHERE state = 'Removed') AS deletions,
         count(*) FILTER (WHERE reason = 'Would remove') AS candidates,
         coalesce(sum(size), 0) AS used FROM jobs""",
-        (manager.utc_day_start(now),),
+        (manager.day_start(now, cfg),),
     ).fetchone()
     proposals = report.get("proposals", [])
     counts = dict(
