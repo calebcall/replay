@@ -18,6 +18,7 @@ from urllib3.exceptions import HTTPError as StreamError
 
 import connections
 import feed
+import guide_sync
 import manager
 import migration
 import providers
@@ -111,7 +112,7 @@ def keys(name):
     if name in QUALITY:
         keys.extend([prefix + "_ROOT", prefix + "_SHARED", prefix + "_DEDICATED"])
     if name == "silo":
-        keys.append("PROFILE_ID")
+        keys.extend(["PROFILE_ID", "SILO_GUIDE_ID"])
     return keys
 
 
@@ -155,6 +156,8 @@ def proposal(name, form):
     changes = {fields[0]: url, fields[1]: key}
     if name == "silo":
         changes["PROFILE_ID"] = form.get("profile", "").strip()
+        saved = connections.get("SILO_GUIDE_ID", "") if url == old.rstrip("/") else ""
+        changes["SILO_GUIDE_ID"] = form.get("guide_source", saved).strip()
     if name in QUALITY:
         mode = form.get("instance", "shared")
         if mode not in ("shared", "dedicated"):
@@ -301,7 +304,15 @@ def discover_silo(values):
             message = "This key cannot use the selected profile. " + message
         return dict(message=message, silo_profiles=profiles, selected_profile="")
     fetch("/catalog/filters", {**auth, "X-Profile-Id": selected})
+    # TV admin access is optional for catalog matching and requests.
+    try:
+        guides = guide_sync.sources(dict(values, PROFILE_ID=selected))
+        guide_warning = ""
+    except guide_sync.SyncError as exc:
+        guides, guide_warning = [], str(exc)
     return dict(
+        guides=guides,
+        guide_warning=guide_warning,
         message="Connected to Silo as " + profile["name"],
         silo_profiles=profiles,
         selected_profile=selected,
@@ -566,6 +577,18 @@ def register(app, wake):
                             if not result["selected_profile"]:
                                 return jsonify(result), 409
                             changes["PROFILE_ID"] = result["selected_profile"]
+                            selected = changes["SILO_GUIDE_ID"]
+                            if (
+                                action == "save"
+                                and selected
+                                and not any(
+                                    row["id"] == selected for row in result["guides"]
+                                )
+                            ):
+                                raise providers.Hold(
+                                    result["guide_warning"]
+                                    or "Choose an enabled Silo guide or turn off guide sync."
+                                )
                     if action == "test":
                         if name in QUALITY:
                             remember_options(name, changes, result)
@@ -667,4 +690,5 @@ def register(app, wake):
             missing_channels=missing,
             interval=interval,
             profile=connections.get("PROFILE_ID", ""),
+            guide_source=connections.get("SILO_GUIDE_ID", ""),
         )

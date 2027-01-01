@@ -24,6 +24,32 @@ for (const form of document.querySelectorAll(".setting form")) {
     form.elements.provider.value;
   const savedMessage = saved ? "Settings updated. Guide refresh queued." : "";
   const profile = form.elements.profile;
+  const guide = form.elements.guide_source;
+  const guideHint = form.querySelector("[data-guide-hint]");
+  const sync = form.querySelector("#sync-guide");
+  if (sync) {
+    const result = form.querySelector("#sync-result");
+    form.addEventListener("input", () => {
+      sync.hidden = result.hidden = true;
+    });
+    sync.onclick = async () => {
+      sync.disabled = true;
+      result.dataset.state = "busy";
+      result.textContent = "Syncing the TV guide with Silo…";
+      try {
+        const data = new FormData();
+        data.set("csrf", form.elements.csrf.value);
+        const response = await fetch("./silo-guide/sync", {method: "POST", body: data});
+        if (response.status !== 202) throw Error();
+        await followBuild();
+      } catch {
+        result.dataset.state = "error";
+        result.textContent = "Couldn’t sync. Check that Replay has a current guide and reload the page.";
+      } finally {
+        sync.disabled = false;
+      }
+    };
+  }
   let pending;
   function message(state, text) {
     status.dataset.state = state;
@@ -41,6 +67,8 @@ for (const form of document.querySelectorAll(".setting form")) {
     form.elements[field]?.addEventListener("input", () => {
       cancel();
       if (profile) {
+        if (field === "url") guide.replaceChildren(new Option("Off", ""));
+        guideHint.textContent = "Test the connection to find Silo’s XMLTV guides.";
         profile.replaceChildren(new Option("", ""));
         profile.closest("label").hidden = true;
       }
@@ -120,6 +148,17 @@ for (const form of document.querySelectorAll(".setting form")) {
         profile.replaceChildren(new Option("Choose a profile…", ""), ...choices);
         profile.value = result.selected_profile;
         profile.closest("label").hidden = choices.length === 1 && !!profile.value;
+      }
+      if (guide && result.guides) {
+        const selected = guide.value;
+        const options = result.guides.map(g => new Option(g.name, g.id));
+        if (selected && !result.guides.some(g => g.id === selected))
+          options.push(new Option("Saved guide unavailable", selected));
+        guide.replaceChildren(new Option("Off", ""), ...options);
+        guide.value = selected;
+        guideHint.textContent = result.guide_warning || (result.guides.length
+          ? "Choose the XMLTV source for Replay’s guide.xml. Replay refreshes it after publishing a schedule."
+          : "Add and enable Replay’s XMLTV source in Silo to sync listings.");
       }
       if (!response.ok) {
         if (auto && !profile) throw Error();

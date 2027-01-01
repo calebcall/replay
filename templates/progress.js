@@ -25,7 +25,19 @@ async function followBuild() {
         continue;
       }
       line.hidden = true;
+      const result = document.getElementById("sync-result");
+      if (result) result.textContent = "Sync status unavailable. Reload to check again.";
       break;
+    }
+    const result = document.getElementById("sync-result");
+    const sync = state.guide_sync;
+    if (result && sync) {
+      result.dataset.state = sync.state;
+      result.textContent = sync.message + (sync.at ? " · " + new Date(sync.at * 1000).toLocaleString() : "");
+      if (!state.building && sync.state === "busy") {
+        await new Promise((done) => setTimeout(done, 1000));
+        continue;
+      }
     }
     if (!state.building) {
       if (seen) finishBuild(line, state);

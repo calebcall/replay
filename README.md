@@ -114,6 +114,8 @@ In Replay, select **Connect to Silo** and copy the two URLs. Add them to Silo’
 
 For LAN addresses, enable **Allow private network addresses** on both sources. Refresh the sources, match channels by ID, grant the intended profiles access, and tune in. The default setup does not require a Silo API key.
 
+For [automatic guide sync](docs/configuration.md#sync-replays-guide-to-silo), open **Settings → Connections → Silo**, test the connection, choose the XMLTV source that reads Replay’s `guide.xml`, and save. Replay will ask Silo to refresh listings after each guide build.
+
 ## Customize playback
 
 Under **Settings → Playback**, Replay defaults to playing consecutive episodes back to back. Four 22-minute episodes in a two-hour block leave room for a fifth episode and ten minutes off air. On Smart channels, Replay also checks for whole programs from your library that fit after a movie or series block. The next show starts on schedule. The exported guide reflects actual playback.

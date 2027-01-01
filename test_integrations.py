@@ -4,7 +4,9 @@ from pathlib import Path
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
+import app
 import connections
+import guide_sync
 import integrations
 import manager
 import providers
@@ -47,6 +49,12 @@ class ProviderTests(TestCase):
                 "request?take=1": {"results": []},
                 "profiles": {"items": [{"id": "2", "name": "Viewer"}]},
                 "filters": {},
+                "guide-sources": {
+                    "items": [
+                        {"id": "guide-1", "name": "TV guide", "enabled": True},
+                        {"id": "guide-2", "name": "Disabled", "enabled": False},
+                    ]
+                },
             }[url.split("/")[-1]],
         )
 
@@ -183,7 +191,8 @@ class ProviderTests(TestCase):
         tested = self.post(**form)
         self.assertEqual(tested.json["selected_profile"], "2")
         self.assertNotIn("SILO_KEY", connections.current)
-        profiles, catalog = self.get.call_args_list
+        profiles, catalog, guides = self.get.call_args_list
+        self.assertTrue(guides.args[0].endswith("/admin/tv/guide-sources"))
         self.assertEqual(profiles.args[0], "http://silo:8080/api/v2/profiles")
         self.assertEqual(profiles.kwargs["headers"], {"Authorization": "Bearer secret"})
         self.assertFalse(profiles.kwargs["allow_redirects"])
@@ -191,6 +200,46 @@ class ProviderTests(TestCase):
         self.assertEqual(self.post(action="save", **form).status_code, 200)
         self.assertEqual(connections.get("PROFILE_ID"), "2")
         self.assertNotIn(b"secret", self.client.get("/providers").data)
+
+    def test_guide_sync_source_and_manual_refresh(self):
+        form = dict(provider="silo", key="secret", url="http://silo:8080")
+        result = self.post(**form).json
+        self.assertEqual(result["guides"], [{"id": "guide-1", "name": "TV guide"}])
+        self.assertEqual(
+            self.post(**form, action="save", guide_source="guide-2").status_code, 409
+        )
+        self.assertEqual(
+            self.post(**form, action="save", guide_source="guide-1").status_code, 200
+        )
+        self.assertEqual(connections.get("SILO_GUIDE_ID"), "guide-1")
+        self.assertIn(b'id="sync-guide"', self.client.get("/providers").data)
+        path = "/silo-guide/sync"
+        data = {"csrf": token(self.client)}
+        with (
+            patch.object(guide_sync, "enqueue") as enqueue,
+            patch.object(app.controls.wake, "is_set", return_value=False),
+            patch.object(app.progress, "building", False),
+            patch.object(app, "problem", ""),
+        ):
+            self.assertEqual(self.client.post(path).status_code, 403)
+            with patch.object(app, "snapshot", {}):
+                self.assertEqual(self.client.post(path, data=data).status_code, 409)
+            with patch.object(app, "snapshot", {"test": {}}):
+                self.assertEqual(self.client.post(path, data=data).status_code, 202)
+            enqueue.assert_called_once()
+        self.assertEqual(
+            self.post(**form, action="save", guide_source="").status_code, 200
+        )
+        self.assertFalse(connections.get("SILO_GUIDE_ID"))
+        self.assertEqual(self.client.post(path, data=data).status_code, 400)
+
+    def test_no_tv_permissions_still_allows_silo_matching(self):
+        with patch.object(
+            guide_sync, "sources", side_effect=guide_sync.SyncError("No TV access")
+        ):
+            form = dict(provider="silo", key="secret", url="http://silo:8080")
+            self.assertEqual(self.post(**form).json["guide_warning"], "No TV access")
+            self.assertEqual(self.post(**form, action="save").status_code, 200)
 
     def test_silo_account_requires_valid_profile(self):
         profiles = [

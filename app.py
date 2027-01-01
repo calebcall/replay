@@ -21,6 +21,7 @@ import connections
 import controls
 import feed
 import filler
+import guide_sync
 import integrations
 import manager
 import preferences
@@ -216,6 +217,8 @@ def refresh():
                 continue
             snapshot, updated, problem = timeline, int(time.time()), ""
             notice = warning
+            if snapshot:
+                guide_sync.enqueue()
             progress.stop()
             if proposals:
                 try:
@@ -256,7 +259,9 @@ def refresh():
                         manager.poll_imports(
                             db, result, int(time.time()), select_alternates
                         )
+                    if timeline is not snapshot and timeline:
                         snapshot = timeline
+                        guide_sync.enqueue()
                 except Exception:
                     logging.error("Unable to check pending imports")
         controls.wake.clear()
@@ -393,10 +398,21 @@ def status():
             updated=updated,
             channels=len(snapshot),
             error=problem or notice,
+            guide_sync=guide_sync.status(),
         ),
         200,
         {"Cache-Control": "no-store"},
     )
+
+
+@app.post("/silo-guide/sync")
+def sync_guide():
+    if not guide_sync.target()[1]:
+        abort(400, "Save a Silo guide source first.")
+    if not snapshot or progress.building or controls.wake.is_set() or problem:
+        abort(409, "Wait for a successful guide build before syncing.")
+    guide_sync.enqueue()
+    return {"queued": True}, 202
 
 
 @app.get("/channels.m3u")
@@ -642,6 +658,7 @@ def live(key):
 if __name__ == "__main__":
     integrations.restore()
     access.restore_sessions(app)
+    threading.Thread(target=guide_sync.run, daemon=True).start()
     threading.Thread(target=refresh, daemon=True).start()
     serve(
         app,

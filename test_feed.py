@@ -222,8 +222,14 @@ class FeedTests(TestCase):
             patch.object(app.catalog_pool, "load", return_value=pool) as load,
             patch.object(broadcast, "runtime", return_value=1350),
             patch.object(app.title_lookup, "scan"),
+            patch.object(
+                app.guide_sync,
+                "enqueue",
+                side_effect=lambda: self.assertIn("a", app.snapshot),
+            ) as sync,
         ):
             self.refresh()
+        sync.assert_called_once()
         self.assertFalse(app.problem)
         load.assert_called_once()
         self.assertTrue(load.call_args.kwargs["fill_gaps"])
