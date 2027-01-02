@@ -1,4 +1,5 @@
 import tempfile
+import time
 from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
@@ -47,7 +48,9 @@ class SharedProviders(TestCase):
         for provider in ["sonarr", "radarr"]:
             with patch.object(providers, "api", return_value=[{"id": 2}]) as api:
                 with self.assertRaisesRegex(providers.Hold, "Existing provider"):
-                    providers.submit(dict(self.job, provider=provider), self.db)
+                    providers.submit(
+                        dict(self.job, provider=provider, request_tag="replay"), self.db
+                    )
                 self.assertEqual(api.call_count, 1)
                 self.assertEqual(api.call_args.args[1], "GET")
 
@@ -123,6 +126,107 @@ class SharedProviders(TestCase):
                 self.db.execute("SELECT url FROM parents").fetchone()[0],
                 "http://sonarr:8989",
             )
+
+    def test_radarr_movie_uses_saved_tag_and_tracks_original_tags(self):
+        manager.save(
+            self.db,
+            "config",
+            dict(
+                movie="radarr",
+                sonarr_tag="replay",
+                mapping={"movie:Example:2024": {"tmdb": 4}},
+            ),
+        )
+        cfg = manager.settings(self.db)
+        self.assertEqual(cfg["request_tag"], "replay")
+        self.assertNotIn("sonarr_tag", cfg)
+        now = int(time.time())
+        slot = dict(
+            title="Example",
+            kind="movie",
+            year=2024,
+            season=0,
+            episode=0,
+            path=None,
+            status="No file match",
+            start=now,
+            end=now + 3600,
+        )
+        movie = dict(
+            id=7,
+            tmdbId=4,
+            path="/remote/movies/Example",
+            monitored=False,
+            tags=[19, 42],
+            hasFile=False,
+        )
+        with (
+            patch.object(
+                providers, "roots", return_value=(Path("/remote/movies"), self.folder)
+            ),
+            patch.object(providers, "check_provider"),
+            patch.object(
+                providers,
+                "api",
+                side_effect=[
+                    [],
+                    [dict(tmdbId=4)],
+                    [dict(id=19, label="Replay")],
+                    movie,
+                    dict(id=9),
+                    dict(movie, tags=[42]),
+                ],
+            ) as api,
+        ):
+            result = manager.submit_proposals(
+                self.db, cfg, now, manager.plan([slot], cfg), automatic=True
+            )
+            self.assertEqual(result, {"submitted": 1})
+            self.assertEqual(api.call_args_list[2].args, ("radarr", "GET", "/tag"))
+            self.assertEqual(
+                api.call_args_list[3].args[:3], ("radarr", "POST", "/movie")
+            )
+            self.assertEqual(api.call_args_list[3].args[3]["tags"], [19])
+            self.assertEqual(api.call_args_list[4].args[3]["name"], "MoviesSearch")
+            with self.assertRaisesRegex(providers.Hold, "Tag changed"):
+                providers.parent(dict(self.job, provider="radarr"), self.db)
+
+    def test_radarr_creates_missing_tag_and_stops_if_movie_lacks_it(self):
+        job = dict(self.job, provider="radarr", request_tag="replay")
+        movie = dict(
+            id=7,
+            tmdbId=4,
+            path="/remote/movies/Example",
+            monitored=False,
+            tags=[],
+            hasFile=False,
+        )
+        with (
+            patch.object(
+                providers, "roots", return_value=(Path("/remote/movies"), self.folder)
+            ),
+            patch.object(providers, "check_provider"),
+            patch.object(
+                providers,
+                "api",
+                side_effect=[
+                    [],
+                    [dict(tmdbId=4)],
+                    [],
+                    dict(id=17, label="replay"),
+                    movie,
+                ],
+            ) as api,
+        ):
+            with self.assertRaisesRegex(providers.Hold, "Radarr did not apply"):
+                providers.submit(job, self.db)
+            self.assertEqual(
+                api.call_args_list[3].args,
+                ("radarr", "POST", "/tag", {"label": "replay"}),
+            )
+            self.assertEqual(api.call_args_list[4].args[3]["tags"], [17])
+            self.assertEqual(api.call_count, 5)
+            self.assertIsNone(self.db.execute("SELECT * FROM parents").fetchone())
 
     def test_native_movie_folder_without_tags(self):
         job = dict(self.job, provider="radarr")

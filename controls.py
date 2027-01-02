@@ -402,6 +402,7 @@ def register(app):
                 cfg=cfg,
                 options=manager.OPTIONS,
                 limits=manager.LIMITS,
+                defaults=manager.DEFAULT,
                 zones=manager.RESYNC_ZONES,
                 zone=manager.zone(cfg),
                 configured=integrations.configured,

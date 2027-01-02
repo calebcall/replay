@@ -412,7 +412,7 @@ class ConfigTests(TestCase):
             app.app.test_client().get("/settings", headers=headers).status_code, 303
         )
 
-    def test_request_settings_allow_blank_or_zero_limits_and_optional_sonarr_tag(self):
+    def test_request_settings_allow_blank_or_zero_limits_and_optional_request_tag(self):
         integrations.restore()
         client = signed_in()
         connections.current.update(SONARR_URL="http://sonarr", SONARR_KEY="secret")
@@ -430,12 +430,12 @@ class ConfigTests(TestCase):
             AUTO_REQUEST="true",
             AUTO_CLEANUP="false",
             sonarr_scope="season",
-            sonarr_tag="Replay-TV",
+            request_tag="Replay-TV",
         )
         for invalid in (
             dict(grace="-1"),
             dict(budget="-1"),
-            dict(sonarr_tag="bad tag"),
+            dict(request_tag="bad tag"),
             dict(sonarr_scope="all"),
         ):
             self.assertEqual(
@@ -452,7 +452,7 @@ class ConfigTests(TestCase):
                 cfg = manager.settings(db)
                 self.assertEqual((cfg["grace"], cfg["budget"]), (0, 0))
                 self.assertEqual(
-                    (cfg["sonarr_scope"], cfg["sonarr_tag"]), ("season", "replay-tv")
+                    (cfg["sonarr_scope"], cfg["request_tag"]), ("season", "replay-tv")
                 )
         with closing(manager.connect()) as db:
             manager.save(db, "config", dict(cfg, channels=["a"]))
@@ -471,6 +471,91 @@ class ConfigTests(TestCase):
                 ),
             )
             self.assertIn("2 unmatched", client.get("/requests").text)
+
+    def test_unlimited_daily_requests_keep_automation_and_other_limits(self):
+        integrations.restore()
+        client = signed_in()
+        form = dict(
+            csrf=token(client),
+            section="requests",
+            series="off",
+            movie="off",
+            hours="48",
+            budget="150",
+            grace="96",
+            mapping="{}",
+            match="files",
+            AUTO_REQUEST="true",
+            AUTO_CLEANUP="false",
+        )
+        for values in [
+            dict(disable_daily="1"),
+            dict(daily="9"),
+            dict(disable_daily="1"),
+        ]:
+            self.assertEqual(
+                client.post("/operation", data=dict(form, **values)).status_code, 303
+            )
+        with closing(manager.connect()) as db:
+            cfg = manager.settings(db)
+            self.assertEqual((cfg["daily"], cfg["previous_daily"]), (0, 9))
+            self.assertEqual((cfg["budget"], cfg["grace"]), (150, 96))
+            self.assertEqual(connections.get("AUTO_REQUEST"), "true")
+        self.assertEqual(
+            client.post("/operation", data=dict(form, daily="9")).status_code, 303
+        )
+        with closing(manager.connect()) as db:
+            self.assertEqual(manager.settings(db)["daily"], 9)
+
+    def test_storage_and_retention_toggles_are_independent(self):
+        integrations.restore()
+        client = signed_in()
+        form = dict(
+            csrf=token(client),
+            section="requests",
+            series="off",
+            movie="off",
+            daily="3",
+            hours="24",
+            mapping="{}",
+            match="files",
+            AUTO_REQUEST="true",
+            AUTO_CLEANUP="false",
+        )
+
+        def save(**limits):
+            response = client.post("/operation", data=dict(form, **limits))
+            self.assertEqual(response.status_code, 303)
+            with closing(manager.connect()) as db:
+                cfg = manager.settings(db)
+            self.assertEqual(cfg["daily"], 3)
+            self.assertEqual(connections.get("AUTO_CLEANUP"), "false")
+            return cfg
+
+        save(budget="820", grace="72")
+        cfg = save(budget="820", disable_grace="1")
+        self.assertEqual(
+            (cfg["budget"], cfg["grace"], cfg["previous_grace"]), (820, 0, 72)
+        )
+        cfg = save(disable_budget="1", disable_grace="1")
+        self.assertEqual((cfg["budget"], cfg["grace"]), (0, 0))
+        self.assertEqual((cfg["previous_budget"], cfg["previous_grace"]), (820, 72))
+        cfg = save(disable_budget="1", grace="72", previous_budget="730")
+        self.assertEqual(
+            (cfg["budget"], cfg["grace"], cfg["previous_budget"]), (0, 72, 730)
+        )
+        cfg = save(budget="730", grace="72")
+        self.assertNotIn("previous_grace", cfg)
+        self.assertNotIn("previous_budget", cfg)
+        cfg = save(budget="0", grace="")
+        self.assertEqual((cfg["previous_budget"], cfg["previous_grace"]), (730, 72))
+        self.assertEqual(
+            client.post(
+                "/operation",
+                data=dict(form, disable_budget="1", grace="72", previous_budget="-1"),
+            ).status_code,
+            400,
+        )
 
     def test_settings_sections_save_independently(self):
         integrations.restore()

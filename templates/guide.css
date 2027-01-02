@@ -1244,17 +1244,24 @@ button[aria-busy="true"]::after {
   min-width: 0;
 }
 
-.admin label.remove-unused {
+.admin label.remove-unused,
+.admin label.limit-toggle {
   display: flex;
   align-items: center;
   gap: 10px;
   cursor: pointer;
 }
-.admin .remove-unused input {
+.admin .remove-unused input,
+.admin .limit-toggle input {
   width: 18px;
   height: 18px;
   margin: 0;
   accent-color: var(--accent);
+}
+
+.optional-limit input:disabled {
+  opacity: .55;
+  cursor: not-allowed;
 }
 
 /* Settings share a single navigation row and a consistent field column. */

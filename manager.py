@@ -23,6 +23,7 @@ OPTIONS = {
     "series": ["off", "sonarr", "silo", "seerr"],
     "movie": ["off", "radarr", "silo", "seerr"],
 }
+OPTIONAL_LIMITS = ("daily", "budget", "grace")
 LIMITS = {
     "hours": (1, 336),
     "grace": (0, 8760),
@@ -37,7 +38,7 @@ DEFAULT = {
     "hours": 48,
     "grace": 48,
     "sonarr_scope": "episode",
-    "sonarr_tag": "",
+    "request_tag": "",
     "daily": 0,
     "timing": "bonus",
     "resync_time": "00:00",
@@ -92,7 +93,11 @@ def save(db, name, obj):
 
 
 def settings(db):
-    return {**DEFAULT, **load(db, "config", {})}
+    saved = load(db, "config", {})
+    # Carry over the original Sonarr-only setting until the next settings save.
+    if "sonarr_tag" in saved:
+        saved.setdefault("request_tag", saved.pop("sonarr_tag"))
+    return {**DEFAULT, **saved}
 
 
 def section_settings(cfg, form, section):
@@ -115,10 +120,19 @@ def section_settings(cfg, form, section):
     data = dict(
         cfg, channels=",".join(cfg["channels"]), mapping=json.dumps(cfg["mapping"])
     )
-    data.update({k: form[k] for k in fields})
+    # Disabled number inputs are omitted from the POST. Zero remains the
+    # single source of truth for enforcement, including older forms.
+    data.update(
+        {
+            k: 0
+            if k in OPTIONAL_LIMITS and form.get("disable_" + k) == "1"
+            else form[k]
+            for k in fields
+        }
+    )
     if section == "requests":
-        fields += ("sonarr_scope", "sonarr_tag")
-        for key in ("sonarr_scope", "sonarr_tag"):
+        fields += ("sonarr_scope", "request_tag")
+        for key in ("sonarr_scope", "request_tag"):
             if key in form:
                 data[key] = form[key]
     # A legacy server-clock selection must not block changes to other sections.
@@ -126,20 +140,31 @@ def section_settings(cfg, form, section):
     if section not in ("playback", "zone"):
         data["resync_zone"] = DEFAULT["resync_zone"]
     checked = validate(data, require_channels=section == "channels")
-    return {**cfg, **{k: checked[k] for k in fields}}
+    result = {**cfg, **{k: checked[k] for k in fields}}
+    if section == "requests":
+        for key in OPTIONAL_LIMITS:
+            previous = "previous_" + key
+            if checked[key]:
+                result.pop(previous, None)
+            else:
+                value = form.get(previous) or cfg[key] or cfg.get(previous)
+                if value:
+                    if not 1 <= int(value) <= LIMITS[key][1]:
+                        raise ValueError(previous)
+                    result[previous] = int(value)
+    return result
 
 
 def validate(data, *, require_channels=True):
     cfg = {
-        k: 0 if k in ("budget", "grace") and data[k] == "" else int(data[k])
-        for k in LIMITS
+        k: 0 if k in OPTIONAL_LIMITS and data[k] == "" else int(data[k]) for k in LIMITS
     }
     cfg["sonarr_scope"] = data.get("sonarr_scope", "episode")
-    cfg["sonarr_tag"] = data.get("sonarr_tag", "").strip().lower()
+    cfg["request_tag"] = data.get("request_tag", "").strip().lower()
     if cfg["sonarr_scope"] not in ("episode", "season"):
         raise ValueError("sonarr_scope")
-    if not re.fullmatch("[a-z0-9-]{0,64}", cfg["sonarr_tag"]):
-        raise ValueError("sonarr_tag")
+    if not re.fullmatch("[a-z0-9-]{0,64}", cfg["request_tag"]):
+        raise ValueError("request_tag")
     for k, (lo, hi) in LIMITS.items():
         if not lo <= cfg[k] <= hi:
             raise ValueError(k)
@@ -1027,8 +1052,8 @@ def submit_proposals(db, cfg, now, proposals, *, automatic=False):
         db.commit()
         try:
             request = dict(j, episode=j["source_episode"])
-            if p == "sonarr":
-                request["sonarr_tag"] = cfg["sonarr_tag"]
+            if p in title_lookup.ARR:
+                request["request_tag"] = cfg["request_tag"]
             remote = providers.submit(request, db)
             if isinstance(remote, providers.SeasonSearch):
                 record_season(db, cur.lastrowid, j, remote)

@@ -219,30 +219,72 @@ if(location.hash==='#missing' && !location.search)location.replace('./requests?v
 <div id="operation"><section id="providers" class="setting"><div><h2>Request providers</h2><p>Set up services in <a href="./providers#sonarr">Connections</a>. Choose which <a href="./settings#channels-section">channels</a> can request missing titles. New channels start in preview.</p></div><div>
 <label>Automatic requests<select name="AUTO_REQUEST"><option value="false">Off · manual requests only</option><option value="true" {{'selected' if auto}}>On · request confident matches</option></select></label>
 <div class="fields">{% for k,opts in options.items() %}<label>{{'TV shows' if k=='series' else 'Movies'}}<select name="{{k}}">{% for opt in opts %}<option value="{{opt}}" {{'disabled' if opt!="off" and not configured(opt)}} {{'selected' if cfg[k]==opt and (opt=='off' or configured(opt))}}>{{opt|capitalize}}</option>{% endfor %}</select></label>{% endfor %}</div>
-<div class="fields" id="sonarr-options" {{'hidden' if cfg.series!='sonarr'}}>
-<div class="field-help"><label>Sonarr requests<select name="sonarr_scope">
+<div class="fields" id="request-options" {{'hidden' if cfg.series!='sonarr' and cfg.movie!='radarr'}}>
+<div class="field-help" {{'hidden' if cfg.series!='sonarr'}}><label>Sonarr requests<select name="sonarr_scope">
 <option value="episode">Individual episodes</option>
 <option value="season" {{'selected' if cfg.sonarr_scope=='season'}}>Full seasons</option>
 </select></label><small>A season counts as one request and can include episodes outside the guide.</small></div>
-<div class="field-help"><label>Sonarr series tag (optional)<input name="sonarr_tag" value="{{cfg.sonarr_tag}}" placeholder="replay" maxlength="64" pattern="[a-zA-Z0-9\-]*" title="Use letters, numbers and hyphens."></label><small>Applied only when Replay adds a new series. Leave blank for no tag.</small></div>
+<div class="field-help"><label>Request tag (optional)<input name="request_tag" value="{{cfg.request_tag}}" placeholder="replay" maxlength="64" pattern="[a-zA-Z0-9\-]*" title="Use letters, numbers and hyphens."></label><small>Applied to new series in Sonarr and new movies in Radarr. Leave blank for no tag.</small></div>
 </div>
 <script>
 {
-  const options = document.getElementById('sonarr-options');
-  const tv = options.closest('form').elements.series;
-  function showSonarr() {
-    options.hidden = tv.value !== 'sonarr';
-    for (const field of options.querySelectorAll('input,select')) field.disabled = options.hidden;
+  const options = document.getElementById('request-options');
+  const {series, movie, sonarr_scope, request_tag} = options.closest('form').elements;
+  function showRequestOptions() {
+    const sonarr = series.value === 'sonarr';
+    options.hidden = !sonarr && movie.value !== 'radarr';
+    request_tag.disabled = options.hidden;
+    sonarr_scope.closest('.field-help').hidden = !sonarr;
+    sonarr_scope.disabled = !sonarr;
   }
-  tv.addEventListener('change', showSonarr);
-  showSonarr();
+  series.addEventListener('change', showRequestOptions);
+  movie.addEventListener('change', showRequestOptions);
+  showRequestOptions();
 }
 </script>
-</div></section><section class="setting"><div><h2>Request limits</h2><p>Set requests per day to <strong>0</strong> for no daily limit. The count resets at midnight in {{zone}}. Change the time zone in <a href="./settings#time-zone">Account</a>.</p></div><div>
-<div class="fields">{% for k,title in [('hours','Lookahead · hours'),('daily','Requests per day')] %}<label>{{title}}<input name="{{k}}" type="number" required min="{{limits[k][0]}}" max="{{limits[k][1]}}" value="{{cfg[k]}}"></label>{% endfor %}</div>
 </div></section>
-<section class="setting"><div><h2>Storage &amp; cleanup</h2><p>Set either field to <strong>0</strong> or clear it to disable that limit. Unlimited storage removes the size cap on requests. Disabling retention keeps files until you explicitly request cleanup.</p></div><div>
-<div class="fields">{% for k,title in [('budget','Storage limit · GB'),('grace','Retention · hours')] %}<label>{{title}}<input name="{{k}}" type="number" placeholder="{{'Unlimited' if k=='budget' else 'Keep indefinitely'}}" min="{{limits[k][0]}}" max="{{limits[k][1]}}" value="{{cfg[k]}}"></label>{% endfor %}</div>
+{% macro limit_field(key, title, option) %}
+<div class="field-help optional-limit">
+<label>{{title}}<input name="{{key}}" type="number" min="{{limits[key][0]}}" max="{{limits[key][1]}}" value="{{cfg[key]}}"></label>
+<label class="limit-toggle"><input name="disable_{{key}}" type="checkbox" value="1" {{'checked' if not cfg[key]}}>{{option}}</label>
+<input type="hidden" name="previous_{{key}}" value="{{cfg[key] or cfg.get('previous_' ~ key) or defaults[key] or ''}}">
+</div>
+{% endmacro %}
+<section class="setting"><div><h2>Request limits</h2><p>Check the box or enter <strong>0</strong> for no daily limit. The count resets at midnight in {{zone}}. Change the time zone in <a href="./settings#time-zone">Account</a>.</p></div><div>
+<div class="fields">
+<label>Lookahead · hours<input name="hours" type="number" required min="{{limits.hours[0]}}" max="{{limits.hours[1]}}" value="{{cfg.hours}}"></label>
+{{limit_field('daily','Requests per day','No daily limit')}}
+</div>
+</div></section>
+<section class="setting"><div><h2>Storage &amp; cleanup</h2><p>Check either box, enter <strong>0</strong> or clear the field to turn off that limit. Disabling retention keeps files until you explicitly request cleanup.</p></div><div>
+<div class="fields" id="storage-limits">
+{{limit_field('budget','Storage limit · GB','No storage limit')}}
+{{limit_field('grace','Retention · hours','Disable retention')}}
+</div>
+<script>
+for (const field of document.querySelectorAll('.optional-limit')) {
+  const number = field.querySelector('input[type=number]');
+  const toggle = field.querySelector('input[type=checkbox]');
+  const previous = field.querySelector('input[type=hidden]');
+  function applyLimit() {
+    number.disabled = toggle.checked;
+    number.value = toggle.checked ? '0' : previous.value;
+    number.required = !toggle.checked;
+    if (!toggle.checked && !previous.value) number.focus();
+  }
+  toggle.addEventListener('change', applyLimit);
+  number.addEventListener('input', () => {
+    if (number.validity.badInput) return;
+    toggle.checked = !number.value || number.valueAsNumber === 0;
+    number.required = !toggle.checked;
+  });
+  number.addEventListener('change', () => {
+    if (toggle.checked) applyLimit();
+    else if (number.validity.valid) previous.value = number.valueAsNumber;
+  });
+  number.disabled = toggle.checked;
+}
+</script>
 <div class="field-help"><label>Automatic cleanup<select name="AUTO_CLEANUP">
 <option value="false">Off · preview deletions only</option>
 {% if dedicated or cleanup=='true' %}<option value="true" {{'selected' if cleanup=='true'}}>Dedicated instances only</option>{% endif %}

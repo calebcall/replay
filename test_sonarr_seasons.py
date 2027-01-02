@@ -45,7 +45,7 @@ class SeasonRequests(TestCase):
             manager.DEFAULT,
             series="sonarr",
             sonarr_scope="season",
-            sonarr_tag="replay",
+            request_tag="replay",
             channels=["a"],
             hours=1,
             mapping={"series:Example": {"tvdb": 7}},
@@ -182,11 +182,11 @@ class SeasonRequests(TestCase):
         self.assertEqual(self.commands[0]["episodeIds"], [11, 12, 13])
 
     def test_episode_default_and_no_retagging(self):
-        self.cfg.update(sonarr_scope="episode", sonarr_tag="")
+        self.cfg.update(sonarr_scope="episode", request_tag="")
         self.slots = self.slots[:1]
         self.scan()
         self.assertNotIn("tags", self.parent)
-        self.cfg["sonarr_tag"] = "new"
+        self.cfg["request_tag"] = "new"
         manager.save(self.db, "config", self.cfg)
         manager.automatic(
             self.db,

@@ -130,7 +130,7 @@ The test checks profile discovery and catalog access. Following a playlist also 
 
 ### Provider setup
 
-Choose TV and movie providers independently. Open Settings → Connections to test and save connections. Replay refreshes root folders and quality profiles when you open Settings → Connections and keeps the last known options in SQLite for each configured Sonarr and Radarr server. Use Test connection for a new address or API key. Save checks both selections against the live server. Saved connections persist across restarts. Removing a connection disconnects that provider. Set each server URL without the API suffix. Verify mappings, profiles, guide coverage and the daily limit before enabling automatic requests. Set **Requests per day** to **0** for no daily limit (the default). The count resets at midnight in the time zone set in Settings → Account. A positive limit counts each attempted submission once across all channels. Turn off **Automatic requests** to pause automatic submissions. The tracked storage limit still applies. Uncertain writes stay in Review and do not retry automatically.
+Choose TV and movie providers independently. Open Settings → Connections to test and save connections. Replay refreshes root folders and quality profiles when you open Settings → Connections and keeps the last known options in SQLite for each configured Sonarr and Radarr server. Use Test connection for a new address or API key. Save checks both selections against the live server. Saved connections persist across restarts. Removing a connection disconnects that provider. Set each server URL without the API suffix. Verify mappings, profiles, guide coverage and the daily limit before enabling automatic requests. Leave **No daily limit** checked for unlimited requests (the default). Uncheck it to restore your previous daily cap or enter one. Setting **Requests per day** to **0** also removes the cap. The count resets at midnight in the time zone set in Settings → Account. A positive limit counts each attempted submission once across all channels. Turn off **Automatic requests** to pause automatic submissions. The tracked storage limit still applies. Uncertain writes stay in Review and do not retry automatically.
 
 - Silo rechecks eligibility and requests explicit seasons. Seerr requests one movie or season through its approval workflow. Replay never removes their files.
 - Choose **Shared library** for existing Sonarr and Radarr servers. Select the root folders mapped to /media/TVShows and /media/Movies. Replay never adopts existing titles. New entries start unmonitored. Moving, monitoring or changing tags ends management. Shared cleanup requires explicit opt-in under Settings → Requests → Storage & cleanup.
@@ -140,12 +140,15 @@ Choose TV and movie providers independently. Open Settings → Connections to te
 
 Replay passes the selected root folder to Sonarr or Radarr. The provider chooses the title folder and handles file naming. Replay keeps the season-folder setting returned by Sonarr’s lookup API, which may differ from the last option a user chose in Sonarr’s web interface. Replay records the returned path, provider IDs and original tags in SQLite. It leaves folder names and files alone.
 
-Under **Settings → Requests**, select **Sonarr** for TV shows to see two options.
+Under **Settings → Requests**, select Sonarr for TV shows or Radarr for movies to see **Request tag**. Enter `replay` or another label of up to 64 letters, digits or hyphens. Replay lowercases the label and reuses or creates it separately in each provider. The same tag applies to all new series and movies Replay adds directly, including one-time requests. A previously saved Sonarr tag carries over. Leave it blank to disable tagging. Existing titles and tags stay untouched.
 
-- **Sonarr requests** defaults to **Individual episodes**. **Full seasons** sends one search with every episode ID Sonarr lists for that season, including episodes outside the guide. Sonarr may download separate episodes. A season counts once toward the daily limit. Acquisitions, import checks, pins and cleanup track each episode separately.
-- **Sonarr series tag** is optional. Enter `replay` or another label of up to 64 letters, digits or hyphens. Replay lowercases the label and reuses or creates it when adding a new series. Changing or clearing the field leaves existing series and tags untouched.
+### Sonarr requests
+
+Sonarr defaults to **Individual episodes**. **Full seasons** sends one search with every episode ID Sonarr lists for that season, including episodes outside the guide. Sonarr may download separate episodes. A season counts once toward the daily limit. Acquisitions, import checks, pins and cleanup track each episode separately.
 
 The scope applies to automatic and one-time requests. Replay leaves monitoring off. It skips a full season if it already tracks any episode in it, or if Sonarr reports existing files, monitoring, conflicting downloads or incomplete episode data. Use individual episodes for a partially acquired season managed by Replay.
+
+### Managing existing titles
 
 Stopping Replay leaves the titles and files in Sonarr and Radarr. Automatic requests and cleanup stop with Replay. Keep the database if you want to resume managing those files later. A fresh installation will treat them as existing library content.
 
@@ -159,11 +162,11 @@ Enable **Automatic requests** to submit confident matches and saved selections d
 
 **No searches?** Check the status at the top of **Requests** after a guide refresh. Confirm that automatic requests are on, a provider is selected and at least one channel is eligible in **Settings → Channels**. Review unresolved titles in **Missing media**. Existing Sonarr or Radarr titles outside Replay stay protected. A **Check mount** result means Replay needs access to a matched file. Changing cleanup settings won’t start a search.
 
-Clear **Storage limit** or enter **0** to remove the storage cap. With a positive limit, Replay stops new submissions once recorded managed bytes reach the threshold. Pending downloads, season packs, shared-provider media and recycle bins can consume additional space. Use a filesystem quota for a hard limit.
+To remove the storage cap, check **No storage limit**, clear **Storage limit** or enter **0**. With a positive limit, Replay stops new submissions once recorded managed bytes reach the threshold. Pending downloads, season packs, shared-provider media and recycle bins can consume additional space. Use a filesystem quota for a hard limit.
 
 ### Retention
 
-Under **Settings → Requests → Storage & cleanup**, clear **Retention** or enter **0** to keep files indefinitely after their last scheduled use. A positive value gives files that many hours before they become eligible for cleanup. Explicitly selecting files for cleanup or choosing **Clean up unused media** when removing channels overrides retention. Choose **Off · preview deletions only** to prevent all deletions. Searches and downloads work with cleanup off.
+Under **Settings → Requests → Storage & cleanup**, check **Disable retention**, clear **Retention** or enter **0** to keep files indefinitely after their last scheduled use. Daily requests, storage and retention have independent checkboxes. Uncheck one to restore its previous positive value. A positive value gives files that many hours before they become eligible for cleanup. Explicitly selecting files for cleanup or choosing **Clean up unused media** when removing channels overrides retention. Choose **Off · preview deletions only** to prevent all deletions. Searches and downloads work with cleanup off.
 
 Removing a channel in **Settings** queues a guide refresh. You can remove every channel, for example before switching XMLTV providers. Replay then publishes an empty guide and playlist, and cleanup stays paused until you add channels and their guide coverage is complete. By default, unused downloads keep their normal grace period, with future airings on the removed channel counted only up to removal time.
 

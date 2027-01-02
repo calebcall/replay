@@ -297,17 +297,17 @@ def title_folder(path, remote, local):
     return mounted
 
 
-def sonarr_tag(label):
-    require(re.fullmatch("[a-z0-9-]{1,64}", label), "Invalid Sonarr tag")
-    tags = api("sonarr", "GET", "/tag")
+def tag_id(provider, label):
+    require(re.fullmatch("[a-z0-9-]{1,64}", label), "Invalid provider tag")
+    tags = api(provider, "GET", "/tag")
     matches = [t for t in tags if t["label"].lower() == label]
-    require(len(matches) <= 1, "Ambiguous Sonarr tag")
-    tag = matches[0] if matches else api("sonarr", "POST", "/tag", {"label": label})
+    require(len(matches) <= 1, "Ambiguous provider tag")
+    tag = matches[0] if matches else api(provider, "POST", "/tag", {"label": label})
     require(
         tag.get("label", "").lower() == label
         and type(tag.get("id")) is int
         and tag["id"] > 0,
-        "Cannot verify Sonarr tag",
+        "Cannot verify provider tag",
     )
     return tag["id"]
 
@@ -365,9 +365,9 @@ def parent(job, db, create=False):
         # Let the provider build its own path and keep its season-folder default.
         for key in ("path", "folderName", "tags"):
             payload.pop(key, None)
+        if job.get("request_tag"):
+            payload["tags"] = [tag_id(provider, job["request_tag"])]
         if tv:
-            if job.get("sonarr_tag"):
-                payload["tags"] = [sonarr_tag(job["sonarr_tag"])]
             for season in payload.get("seasons", []):
                 season["monitored"] = False
         obj = api(provider, "POST", route, payload)
@@ -375,10 +375,10 @@ def parent(job, db, create=False):
             obj[field] == tid and obj.get("id") and obj.get("path"),
             "Unexpected provider title",
         )
-        if tv and job.get("sonarr_tag"):
+        if job.get("request_tag"):
             require(
                 payload["tags"][0] in obj.get("tags", []),
-                "Sonarr did not apply the requested tag",
+                f"{provider.capitalize()} did not apply the requested tag",
             )
         mounted = title_folder(obj["path"], remote, local)
         require(

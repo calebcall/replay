@@ -128,11 +128,11 @@ Choose **Daily resync** to carry saved time across show changes until a local ti
 
 Connect Sonarr, Radarr, Seerr or Silo under **Settings → Connections**, then choose TV and movie providers in **Settings → Requests**. Check **Requests → Missing media** before enabling automation. Sonarr defaults to individual episodes. Choose **Full seasons** to request every episode in a season. Seerr and Silo request entire seasons.
 
-Sonarr and Radarr choose the folders and filenames for new titles. Replay records ownership in SQLite. To identify new series in Sonarr, set the optional **Sonarr series tag** to `replay`. Stopping Replay leaves those titles usable in your library.
+Sonarr and Radarr choose the folders and filenames for new titles. Replay records ownership in SQLite. Set **Request tag** to `replay` to label every new series Replay adds to Sonarr and every new movie it adds to Radarr. Stopping Replay leaves those titles usable in your library.
 
 New channels start in preview in **Settings → Channels**. Check the channels you want to download for, or choose your Replay playlist in Silo to follow its enabled channels. Manual selection works without a Silo API key.
 
-Automatic requests start off. **Zero means no daily limit.** Set a positive cap before enabling automation if you want to limit the initial queue. Cleanup starts in preview mode and never blocks searches. Clear **Storage limit** for unlimited storage or **Retention** to keep files indefinitely.
+Automatic requests start off. Uncheck **No daily limit** and set a positive cap before enabling automation if you want to limit the initial queue. Cleanup starts in preview mode and never blocks searches. Choose **No storage limit** to remove the storage cap or **Disable retention** to keep files indefinitely. You can select both.
 
 [Configuration guide](docs/configuration.md) · [Playback timing](docs/configuration.md#playback-timing) · [Request providers](docs/configuration.md#provider-setup) · [Retention](docs/configuration.md#retention) · [Proxy sign-in](docs/configuration.md#reverse-proxy-sign-in)
 
