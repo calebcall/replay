@@ -4,8 +4,12 @@ import json
 import os
 import re
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
+from typing import NamedTuple
 
 import requests
 
@@ -21,6 +25,10 @@ class Hold(Exception):
     """Condition requiring review, never a reason to retry a write."""
 
 
+class ExistingTitle(Hold):
+    """A title already in the provider without a Replay ownership record."""
+
+
 class ActiveDownload(Hold):
     """A download is present in the provider queue."""
 
@@ -28,6 +36,21 @@ class ActiveDownload(Hold):
 def require(condition, reason):
     if not condition:
         raise Hold(reason)
+
+
+_import_reads = ContextVar("import_reads", default=None)
+
+
+@contextmanager
+def import_reads():
+    """Reuse series-wide results only within a single read-only import pass."""
+    reader = lru_cache(maxsize=12)(_request)
+    token = _import_reads.set(reader)
+    try:
+        yield
+    finally:
+        _import_reads.reset(token)
+        reader.cache_clear()
 
 
 def api(provider, method, route, body=None, **params):
@@ -39,6 +62,18 @@ def api(provider, method, route, body=None, **params):
             and connections.get(provider.upper() + "_DEDICATED") == "true",
             "Shared provider requires verified file ownership",
         )
+    reader = _import_reads.get()
+    if (
+        reader is not None
+        and provider == "sonarr"
+        and method == "GET"
+        and body is None
+        and (
+            route in ("/episode", "/queue/details", "/history/series")
+            or route.startswith(("/series/", "/command/"))
+        )
+    ):
+        return reader(provider, method, route, body, **params)
     return _request(provider, method, route, body, **params)
 
 
@@ -262,6 +297,21 @@ def title_folder(path, remote, local):
     return mounted
 
 
+def sonarr_tag(label):
+    require(re.fullmatch("[a-z0-9-]{1,64}", label), "Invalid Sonarr tag")
+    tags = api("sonarr", "GET", "/tag")
+    matches = [t for t in tags if t["label"].lower() == label]
+    require(len(matches) <= 1, "Ambiguous Sonarr tag")
+    tag = matches[0] if matches else api("sonarr", "POST", "/tag", {"label": label})
+    require(
+        tag.get("label", "").lower() == label
+        and type(tag.get("id")) is int
+        and tag["id"] > 0,
+        "Cannot verify Sonarr tag",
+    )
+    return tag["id"]
+
+
 def parent(job, db, create=False):
     provider = job["provider"]
     tv = provider == "sonarr"
@@ -316,6 +366,8 @@ def parent(job, db, create=False):
         for key in ("path", "folderName", "tags"):
             payload.pop(key, None)
         if tv:
+            if job.get("sonarr_tag"):
+                payload["tags"] = [sonarr_tag(job["sonarr_tag"])]
             for season in payload.get("seasons", []):
                 season["monitored"] = False
         obj = api(provider, "POST", route, payload)
@@ -323,6 +375,11 @@ def parent(job, db, create=False):
             obj[field] == tid and obj.get("id") and obj.get("path"),
             "Unexpected provider title",
         )
+        if tv and job.get("sonarr_tag"):
+            require(
+                payload["tags"][0] in obj.get("tags", []),
+                "Sonarr did not apply the requested tag",
+            )
         mounted = title_folder(obj["path"], remote, local)
         require(
             (
@@ -390,12 +447,89 @@ def episode(obj, job, wait=False):
     return ep
 
 
+class SeasonSearch(NamedTuple):
+    command: int
+    episodes: list[tuple[int, int]]
+
+
+def submit_season(obj, job):
+    """Search one unmonitored season. Establish each missing target before the write."""
+    series, number = obj["id"], job["season"]
+    require(number > 0, "Choose a numbered season")
+    expected = set(job.get("season_episodes", [job["episode"]]))
+    total = next(
+        (
+            (s.get("statistics") or {}).get("totalEpisodeCount", 0)
+            for s in obj.get("seasons", [])
+            if s["seasonNumber"] == number
+        ),
+        0,
+    )
+    for attempt in range(16):
+        if attempt:
+            time.sleep(2)
+        rows = api("sonarr", "GET", "/episode", seriesId=series, seasonNumber=number)
+        episodes = [row for row in rows if row["seasonNumber"] == number]
+        if len(episodes) >= total and expected.issubset(
+            e["episodeNumber"] for e in episodes
+        ):
+            break
+    else:
+        raise Hold("Season metadata incomplete")
+    targets = [(e["episodeNumber"], e["id"]) for e in episodes]
+    require(
+        job["episode"] in expected
+        and all(
+            type(n) is int and n > 0 and type(t) is int and t > 0 for n, t in targets
+        )
+        and len({n for n, _ in targets})
+        == len(targets)
+        == len({t for _, t in targets}),
+        "Season metadata unavailable or ambiguous",
+    )
+    require(
+        all(
+            e.get("seriesId", series) == series
+            and e["monitored"] is False
+            and e["hasFile"] is False
+            and not e.get("episodeFileId")
+            for e in episodes
+        ),
+        "Season contains monitored or existing episodes",
+    )
+    queued = api("sonarr", "GET", "/queue/details", seriesId=series)
+    ids = {t for _, t in targets}
+    require(
+        all(
+            i.get("episodeId")
+            and i["episodeId"] not in ids
+            and not i.get("isFullSeason")
+            and not i.get("episodeIds")
+            for i in queued
+        ),
+        "Season already has an active or unidentified download",
+    )
+    require(not connections.stale(), "Settings changed")
+    # Sonarr's SeasonSearch filters out unmonitored episodes. Explicit IDs
+    # let us request the entire season without changing monitoring settings.
+    targets.sort()
+    cmd = {"name": "EpisodeSearch", "episodeIds": [target for _, target in targets]}
+    command = api("sonarr", "POST", "/command", cmd)["id"]
+    require(
+        type(command) is int and command > 0,
+        "Check Sonarr for an unconfirmed season search",
+    )
+    return SeasonSearch(command, targets)
+
+
 def submit(job, db):
     p = job["provider"]
     if p in ("silo", "seerr"):
         return shared(job)
     obj = parent(job, db, True)
     if p == "sonarr":
+        if job.get("whole_season"):
+            return submit_season(obj, job)
         ep = episode(obj, job, wait=True)
         require(not ep["hasFile"], "Already on disk")
         queued = api("sonarr", "GET", "/queue/details", seriesId=obj["id"])
@@ -481,25 +615,33 @@ def remember_search(job, db, target):
         return
     try:
         command = api(job["provider"], "GET", "/command/" + str(int(job["remote"])))
+        if command["status"] != "completed" or command["id"] != int(job["remote"]):
+            return
         name, field = (
             ("EpisodeSearch", "episodeIds")
             if job["provider"] == "sonarr"
             else ("MoviesSearch", "movieIds")
         )
+        members = db.execute(
+            """SELECT member.job, member.episode_id FROM season_jobs member
+            JOIN season_jobs src ON src.request_id=member.request_id
+            WHERE src.job=? ORDER BY member.job""",
+            (job["id"],),
+        ).fetchall()
+        targets = dict(members) if members else {job["id"]: target}
         if (
-            command["status"] != "completed"
-            or command["id"] != int(job["remote"])
+            targets[job["id"]] != target
             or command["name"] != name
-            or command["body"][field] != [target]
+            or command["body"][field] != list(targets.values())
         ):
             return
         start, end = (
             datetime.fromisoformat(command[k]).timestamp() for k in ("started", "ended")
         )
         if job["created"] <= start <= end:
-            db.execute(
+            db.executemany(
                 "UPDATE searches SET started=?,ended=?,target=? WHERE job=? AND ended IS NULL",
-                (start, end, target, job["id"]),
+                [(start, end, episode_id, jid) for jid, episode_id in targets.items()],
             )
             db.commit()
     except (Hold, requests.RequestException, ValueError, KeyError, TypeError):

@@ -111,6 +111,11 @@ class TitleTests(TestCase):
         self.refresh()
         hit.update(id=51, seasons=[dict(seasonNumber=2)])
         self.refresh()
+        report = manager.load(self.db, "report", {})
+        self.assertEqual(
+            report["request_results"],
+            {"already in provider and protected": 2, "unmatched": 1},
+        )
         self.submit.assert_not_called()
         self.assertFalse(self.db.execute("SELECT 1 FROM jobs").fetchone())
 

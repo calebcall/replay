@@ -11,8 +11,8 @@ VIEWS = ("acquisitions", "deletions", "missing")
 def page(db, report, args, now, cfg):
     summary = db.execute(
         """SELECT
-        count(*) AS lifetime,
-        count(*) FILTER (WHERE created >= ?) AS today,
+        count(*) FILTER (WHERE s.job IS NULL OR s.request_id=j.id) AS lifetime,
+        count(*) FILTER (WHERE created >= ? AND (s.job IS NULL OR s.request_id=j.id)) AS today,
         count(*) FILTER (WHERE state IN ('Pending', 'Submitted', 'Awaiting approval',
             'Approved', 'Processing', 'Partially available')) AS pending,
         count(*) FILTER (WHERE state IN ('Failed', 'Request failed')) AS failed,
@@ -20,7 +20,7 @@ def page(db, report, args, now, cfg):
         count(*) FILTER (WHERE state != 'Removed') AS acquisitions,
         count(*) FILTER (WHERE state = 'Removed') AS deletions,
         count(*) FILTER (WHERE reason = 'Would remove') AS candidates,
-        coalesce(sum(size), 0) AS used FROM jobs""",
+        coalesce(sum(size), 0) AS used FROM jobs j LEFT JOIN season_jobs s ON s.job=j.id""",
         (manager.day_start(now, cfg),),
     ).fetchone()
     proposals = report.get("proposals", [])

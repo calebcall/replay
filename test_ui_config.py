@@ -412,6 +412,66 @@ class ConfigTests(TestCase):
             app.app.test_client().get("/settings", headers=headers).status_code, 303
         )
 
+    def test_request_settings_allow_blank_or_zero_limits_and_optional_sonarr_tag(self):
+        integrations.restore()
+        client = signed_in()
+        connections.current.update(SONARR_URL="http://sonarr", SONARR_KEY="secret")
+        form = dict(
+            csrf=token(client),
+            section="requests",
+            series="sonarr",
+            movie="off",
+            hours="72",
+            daily="2",
+            budget="",
+            grace="",
+            mapping="{}",
+            match="files",
+            AUTO_REQUEST="true",
+            AUTO_CLEANUP="false",
+            sonarr_scope="season",
+            sonarr_tag="Replay-TV",
+        )
+        for invalid in (
+            dict(grace="-1"),
+            dict(budget="-1"),
+            dict(sonarr_tag="bad tag"),
+            dict(sonarr_scope="all"),
+        ):
+            self.assertEqual(
+                client.post("/operation", data=dict(form, **invalid)).status_code, 400
+            )
+        for value in ("", "0"):
+            self.assertEqual(
+                client.post(
+                    "/operation", data=dict(form, budget=value, grace=value)
+                ).status_code,
+                303,
+            )
+            with closing(manager.connect()) as db:
+                cfg = manager.settings(db)
+                self.assertEqual((cfg["grace"], cfg["budget"]), (0, 0))
+                self.assertEqual(
+                    (cfg["sonarr_scope"], cfg["sonarr_tag"]), ("season", "replay-tv")
+                )
+        with closing(manager.connect()) as db:
+            manager.save(db, "config", dict(cfg, channels=["a"]))
+            report = dict(
+                selection=["a"], scan_valid=True, request_channels=[], proposals=[]
+            )
+            manager.save(db, "report", report)
+            self.assertIn("No eligible channels", client.get("/requests").text)
+            manager.save(
+                db,
+                "report",
+                dict(
+                    report,
+                    request_channels=["a"],
+                    request_results={"unmatched": 2},
+                ),
+            )
+            self.assertIn("2 unmatched", client.get("/requests").text)
+
     def test_settings_sections_save_independently(self):
         integrations.restore()
         c = signed_in()

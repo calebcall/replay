@@ -366,7 +366,7 @@ function openDetail(b) {
   };
   $("once").hidden = !d.key || d.end <= cursor();
   $("once").elements.once.value = d.key || "";
-  const seasonRequest = d.provider === "seerr" && Number(d.season) > 0;
+  const seasonRequest = (d.provider === "seerr" || d.wholeSeason === "1") && Number(d.season) > 0;
   $("identifier").textContent =
     d.provider === "sonarr"
       ? "TVDB series ID"
@@ -380,7 +380,7 @@ function openDetail(b) {
   $("pid").type = arr ? "hidden" : "number";
   $("once").querySelector(".send-request").disabled = false;
   $("once").querySelector(".send-request").textContent = seasonRequest
-    ? "Request entire season " + d.season + " via Seerr"
+    ? "Request entire season " + d.season + (arr ? " via Sonarr" : " via Seerr")
     : d.provider === "seerr"
       ? "Request movie via Seerr"
       : "Request once";

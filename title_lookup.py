@@ -205,5 +205,5 @@ def automatic_id(db, j, cache):
             (p, tid, hit["id"]),
         ).fetchone()
     ):
-        return
+        raise providers.ExistingTitle("Existing provider title protected")
     return tid

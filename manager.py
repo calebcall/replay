@@ -1,8 +1,10 @@
 """SQLite request journal and fail-closed retention policy."""
 
 import json
+import re
 import sqlite3
 import time
+from collections import Counter
 from datetime import datetime
 from zoneinfo import ZoneInfo, available_timezones
 
@@ -23,9 +25,9 @@ OPTIONS = {
 }
 LIMITS = {
     "hours": (1, 336),
-    "grace": (1, 8760),
+    "grace": (0, 8760),
     "daily": (0, 500),
-    "budget": (1, 100000),
+    "budget": (0, 100000),
     "series_quality": (1, 10000),
     "movie_quality": (1, 10000),
 }
@@ -34,6 +36,8 @@ DEFAULT = {
     "movie": "off",
     "hours": 48,
     "grace": 48,
+    "sonarr_scope": "episode",
+    "sonarr_tag": "",
     "daily": 0,
     "timing": "bonus",
     "resync_time": "00:00",
@@ -64,6 +68,9 @@ def connect():
       identity TEXT,reason TEXT DEFAULT '',candidate INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS searches(job INTEGER PRIMARY KEY,once_only INTEGER NOT NULL,
         target INTEGER,started REAL,ended REAL);
+    CREATE TABLE IF NOT EXISTS season_jobs(job INTEGER PRIMARY KEY, request_id INTEGER NOT NULL,
+        episode_id INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS season_requests ON season_jobs(request_id);
     CREATE TABLE IF NOT EXISTS job_channels(job INTEGER,channel TEXT,last_end INTEGER,
         PRIMARY KEY(job,channel));
     CREATE TABLE IF NOT EXISTS deletion_times(job INTEGER PRIMARY KEY, removed_at INTEGER NOT NULL);
@@ -109,6 +116,11 @@ def section_settings(cfg, form, section):
         cfg, channels=",".join(cfg["channels"]), mapping=json.dumps(cfg["mapping"])
     )
     data.update({k: form[k] for k in fields})
+    if section == "requests":
+        fields += ("sonarr_scope", "sonarr_tag")
+        for key in ("sonarr_scope", "sonarr_tag"):
+            if key in form:
+                data[key] = form[key]
     # A legacy server-clock selection must not block changes to other sections.
     # Only the fields for this section are copied back to the saved config.
     if section not in ("playback", "zone"):
@@ -118,7 +130,16 @@ def section_settings(cfg, form, section):
 
 
 def validate(data, *, require_channels=True):
-    cfg = {k: int(data[k]) for k in LIMITS}
+    cfg = {
+        k: 0 if k in ("budget", "grace") and data[k] == "" else int(data[k])
+        for k in LIMITS
+    }
+    cfg["sonarr_scope"] = data.get("sonarr_scope", "episode")
+    cfg["sonarr_tag"] = data.get("sonarr_tag", "").strip().lower()
+    if cfg["sonarr_scope"] not in ("episode", "season"):
+        raise ValueError("sonarr_scope")
+    if not re.fullmatch("[a-z0-9-]{0,64}", cfg["sonarr_tag"]):
+        raise ValueError("sonarr_tag")
     for k, (lo, hi) in LIMITS.items():
         if not lo <= cfg[k] <= hi:
             raise ValueError(k)
@@ -174,13 +195,20 @@ def record_channels(db, schedule):
             "SELECT id,label,season,episode FROM jobs WHERE provider IN ('sonarr','radarr') AND state IN ('Managed','Pending','Failed')"
         )
     }
+    season_jobs = {}
+    for row in db.execute("""SELECT j.id,label,season FROM jobs j JOIN season_jobs s ON s.job=j.id
+            WHERE j.state IN ('Managed','Pending','Failed')"""):
+        season_jobs.setdefault((row["label"], row["season"]), set()).add(row["id"])
     ends = {}
     for channel, slots in schedule.items():
         for slot in slots:
             if slot["kind"] not in ("series", "movie"):
                 continue
-            jid = jobs.get((label(slot), slot["season"], slot["episode"]))
-            if jid:
+            key = (label(slot), slot["season"])
+            matched = set(season_jobs.get(key, ()))
+            if episode_job := jobs.get((*key, slot["episode"])):
+                matched.add(episode_job)
+            for jid in matched:
                 ends[jid, channel] = max(ends.get((jid, channel), 0), slot["end"])
     db.executemany(
         """INSERT INTO job_channels VALUES(?,?,?)
@@ -245,7 +273,7 @@ def cleanup_ready(cfg, report):
 def can_expedite(job, now):
     return (
         job["state"] == "Managed"
-        and job["reason"] == "Grace period"
+        and job["reason"] in ("Grace period", "Retention disabled")
         and not job["pinned"]
         and job["last_end"] <= now
         and job["file_id"]
@@ -257,6 +285,7 @@ def can_expedite(job, now):
 
 
 HISTORY = """SELECT j.*, d.removed_at, m.job IS NOT NULL AS manual,
+    EXISTS(SELECT 1 FROM season_jobs WHERE job=j.id) AS season_request,
     (m.job IS NOT NULL OR coalesce(r.skip_grace,0)) AS expedited
     FROM jobs j LEFT JOIN channel_removals r ON j.id=r.job
     LEFT JOIN manual_cleanup m ON j.id=m.job LEFT JOIN deletion_times d ON j.id=d.job"""
@@ -308,9 +337,12 @@ def plan(slots, cfg):
         lab = label(s)
         typ = "tvdb" if provider == "sonarr" else "tmdb"
         tid = cfg["mapping"].get(lab, {}).get(typ)
-        ep = s["episode"] if provider == "sonarr" else 0
+        whole = provider == "sonarr" and cfg["sonarr_scope"] == "season"
+        ep = s["episode"] if provider == "sonarr" and not whole else 0
         key = json.dumps([lab, s["season"], ep])
         if key in groups:
+            if whole and s["episode"] not in groups[key]["season_episodes"]:
+                groups[key]["season_episodes"].append(s["episode"])
             groups[key]["last_end"] = max(s["end"], groups[key]["last_end"])
             continue
         groups[key] = {
@@ -328,7 +360,10 @@ def plan(slots, cfg):
             "last_end": s["end"],
             "identifier": typ,
             "source_episode": s["episode"],
+            "whole_season": whole,
         }
+        if whole:
+            groups[key]["season_episodes"] = [s["episode"]]
     return list(groups.values())
 
 
@@ -450,7 +485,9 @@ def reconcile(
     select_alternates=None,
     fetched=None,
 ):
-    verified = resolve_imports(db, slots, now, pending_only)
+    # Release the snapshot before retention rechecks ownership or deletes files.
+    with providers.import_reads():
+        verified = resolve_imports(db, slots, now, pending_only)
     # Select before checking retention so even an otherwise expired file is
     # protected if the new guide uses it as a substitute.
     if select_alternates and (verified or not pending_only):
@@ -546,6 +583,8 @@ def reconcile(
                 and not (once and once["once_only"] and approved is None)
             ):
                 reason = "Configuration changed"
+            elif not cfg["grace"] and not skip_grace:
+                reason = "Retention disabled"
             elif (not skip_grace and now < last + cfg["grace"] * 3600) or job[
                 "state"
             ] in (
@@ -701,6 +740,13 @@ def run(
             "updated": now,
             "proposals": proposals,
             "request_channels": sorted(eligible),
+            "automatic_candidates": len(automatic_jobs),
+            "mount_errors": sum(
+                s["status"] == "Check mount"
+                for key, ch in result.items()
+                if key in eligible
+                for s in ch["slots"]
+            ),
             "silo_source": cfg.get("silo_source", ""),
             "channel_error": channel_error,
             "channels": list(result),
@@ -717,7 +763,14 @@ def run(
 
 def automatic(db, cfg, now, proposals):
     if connections.get("AUTO_REQUEST") == "true":
-        submit_proposals(db, cfg, now, proposals, automatic=True)
+        counts = submit_proposals(db, cfg, now, proposals, automatic=True)
+        if counts:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                if not connections.stale() and settings(db) == cfg:
+                    report = load(db, "report", {})
+                    report["request_results"] = dict(counts)
+                    save(db, "report", report)
 
 
 def request_once(db, key, tid):
@@ -746,12 +799,16 @@ def request_once(db, key, tid):
                 )
             )
             or (
-                j["provider"] == "sonarr" and j["kind"] == "series" and j["episode"] > 0
+                j["provider"] == "sonarr"
+                and j["kind"] == "series"
+                and j["season"] > 0
+                and j["source_episode"] > 0
+                and bool(j.get("whole_season")) == (cfg["sonarr_scope"] == "season")
             )
             or (j["provider"] == "radarr" and j["kind"] == "movie" and j["year"])
         )
         and j["last_end"] > now,
-        "No matching upcoming programme",
+        "No matching upcoming program",
     )
     j = dict(j)
     j["external"] = cfg["mapping"].get(j["label"], {}).get(j["identifier"])
@@ -816,13 +873,16 @@ def at_limit(db, cfg, now):
     if (
         cfg["daily"]
         and db.execute(
-            "SELECT count(*) FROM jobs WHERE created>=?", (day_start(now, cfg),)
+            """SELECT count(*) FROM jobs j LEFT JOIN season_jobs s ON s.job=j.id
+               WHERE created>=? AND (s.job IS NULL OR s.request_id=j.id)""",
+            (day_start(now, cfg),),
         ).fetchone()[0]
         >= cfg["daily"]
     ):
         return True
-    return (
-        db.execute("SELECT coalesce(sum(size),0) FROM jobs").fetchone()[0]
+    return bool(
+        cfg["budget"]
+        and db.execute("SELECT coalesce(sum(size),0) FROM jobs").fetchone()[0]
         >= cfg["budget"] * 10**9
     )
 
@@ -834,18 +894,53 @@ def duplicate(db, j):
     ).fetchone()
 
 
+def record_season(db, request_id, job, search):
+    """The reservation protects the whole season until the command is confirmed.
+    Keep one daily request and separate file identities for subsequent cleanup.
+    """
+    with db:
+        for index, (number, target) in enumerate(search.episodes):
+            key = json.dumps([job["label"], job["season"], number])
+            if index == 0:
+                jid = request_id
+                db.execute(
+                    "UPDATE jobs SET key=?,episode=?,remote=?,state='Pending' WHERE id=?",
+                    (key, number, search.command, jid),
+                )
+            else:
+                jid = db.execute(
+                    """INSERT INTO jobs(key,provider,external,label,title,kind,season,episode,year,last_end,state,created,remote)
+                    SELECT ?,provider,external,label,title,kind,season,?,year,last_end,state,created,remote FROM jobs WHERE id=?""",
+                    (key, number, request_id),
+                ).lastrowid
+                db.execute(
+                    "INSERT INTO searches(job,once_only) SELECT ?,once_only FROM searches WHERE job=?",
+                    (jid, request_id),
+                )
+            db.execute(
+                "INSERT INTO season_jobs VALUES(?,?,?)",
+                (jid, request_id, target),
+            )
+
+
 def submit_proposals(db, cfg, now, proposals, *, automatic=False):
+    counts = Counter()
     cache = {}
     offline = set()
     for j in proposals:
         p = j["provider"]
-        if p == "off" or p in offline or j["last_end"] <= time.time():
+        if p == "off":
+            counts["provider off"] += 1
+            continue
+        if p in offline or j["last_end"] <= time.time():
+            counts["provider unavailable" if p in offline else "expired"] += 1
             continue
         if connections.stale() or settings(db) != cfg:
             return
         if at_limit(db, cfg, now):
             break
         if duplicate(db, j):
+            counts["already tracked"] += 1
             continue
         resolved = not j["external"]
         if not j["external"]:
@@ -855,10 +950,16 @@ def submit_proposals(db, cfg, now, proposals, *, automatic=False):
                 tid = title_lookup.automatic_id(db, j, cache)
             except requests.RequestException:
                 offline.add(p)
+                counts["provider unavailable"] += 1
+                continue
+            except providers.ExistingTitle:
+                counts["already in provider and protected"] += 1
                 continue
             except (providers.Hold, KeyError, TypeError, ValueError, AttributeError):
+                counts["failed provider checks"] += 1
                 continue
             if not tid or connections.stale() or settings(db) != cfg:
+                counts["unmatched"] += 1
                 continue
             j = dict(j, external=tid)
         if (DATA / "requests.db").exists() and j["provider"] == "silo":
@@ -868,6 +969,7 @@ def submit_proposals(db, cfg, now, proposals, *, automatic=False):
                     "SELECT 1 FROM sent WHERE key=?",
                     (f"{j['kind']}:{j['external']}:{j['season']}",),
                 ).fetchone():
+                    counts["already tracked"] += 1
                     continue
             finally:
                 legacy.close()
@@ -890,6 +992,18 @@ def submit_proposals(db, cfg, now, proposals, *, automatic=False):
                 db.rollback()
                 continue
         if (
+            p == "sonarr"
+            and j.get("whole_season")
+            and db.execute(
+                "SELECT 1 FROM jobs WHERE provider='sonarr' AND external=? AND season=? AND state!='Removed'",
+                (j["external"], j["season"]),
+            ).fetchone()
+        ):
+            if automatic:
+                db.rollback()
+            counts["already tracked"] += 1
+            continue
+        if (
             j["provider"] == "seerr"
             and db.execute(
                 "SELECT 1 FROM jobs WHERE provider='seerr' AND kind=? AND external=? AND season=? AND state!='Removed'",
@@ -898,6 +1012,7 @@ def submit_proposals(db, cfg, now, proposals, *, automatic=False):
         ):
             if automatic:
                 db.rollback()
+            counts["already tracked"] += 1
             continue
         cols = "key,provider,external,label,title,kind,season,episode,year,last_end"
         cur = db.execute(
@@ -911,7 +1026,14 @@ def submit_proposals(db, cfg, now, proposals, *, automatic=False):
             )
         db.commit()
         try:
-            remote = providers.submit(dict(j, episode=j["source_episode"]), db)
+            request = dict(j, episode=j["source_episode"])
+            if p == "sonarr":
+                request["sonarr_tag"] = cfg["sonarr_tag"]
+            remote = providers.submit(request, db)
+            if isinstance(remote, providers.SeasonSearch):
+                record_season(db, cur.lastrowid, j, remote)
+                counts["submitted"] += 1
+                continue
             update_job(
                 db,
                 cur.lastrowid,
@@ -921,7 +1043,9 @@ def submit_proposals(db, cfg, now, proposals, *, automatic=False):
                 ),
                 reason="Managed by Seerr" if j["provider"] == "seerr" else "",
             )
+            counts["submitted"] += 1
         except Exception as e:
+            counts["for review"] += 1
             update_job(
                 db,
                 cur.lastrowid,
@@ -930,6 +1054,7 @@ def submit_proposals(db, cfg, now, proposals, *, automatic=False):
                 else "Verify provider response",
             )
             break
+    return counts
 
 
 def poll_imports(db, lineup, now, select_alternates=None):

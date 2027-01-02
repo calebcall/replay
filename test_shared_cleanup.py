@@ -163,6 +163,22 @@ class SharedCleanup(TestCase):
             end=self.now + 13000,
         )
 
+    def test_zero_retention_keeps_files_until_explicit_cleanup(self):
+        self.setup_job()
+        self.cfg["grace"] = 0
+        manager.save(self.db, "config", self.cfg)
+        connections.current["AUTO_CLEANUP"] = "verified"
+        self.scan(5000)
+        self.scan(9000)
+        self.assertEqual(self.job()["reason"], "Retention disabled")
+        self.assertEqual(self.job()["candidate"], 0)
+        self.assertFalse(self.deletes)
+        manager.save(self.db, "report", dict(healthy=True, selection=["a"]))
+        manager.queue_cleanup(self.db, [self.job()["id"]], self.now + 9001)
+        self.scan(10000)
+        self.scan(14000)
+        self.assertEqual(self.deletes, [("sonarr", "/episodefile/5")])
+
     def test_unrelated_episode_in_queue_does_not_block_deletion(self):
         self.setup_job()
         connections.current["AUTO_CLEANUP"] = "verified"

@@ -105,7 +105,7 @@ Choose **Station name** for a corner label or **Station name and Now / Next** fo
 
 ## Requests and storage
 
-Open Requests at `/requests` or Settings at `/settings`. The initial deployment has both providers off, request submission off and cleanup in dry run. The missing-media preview groups unfilled, identifiable slots by movie or season, or by episode for Sonarr. It is a planning estimate. Missing file matches can reflect naming differences. Smart playback can read configured library catalogs independently of requests.
+Open Requests at `/requests` or Settings at `/settings`. New installations start with both providers off, automatic requests off and cleanup in preview mode. Missing media groups listings by movie, season or episode based on the request settings. It is a planning estimate. Missing file matches can reflect naming differences. Smart playback can read configured library catalogs independently of requests.
 
 ### Automatic requests by channel
 
@@ -133,12 +133,19 @@ The test checks profile discovery and catalog access. Following a playlist also 
 Choose TV and movie providers independently. Open Settings → Connections to test and save connections. Replay refreshes root folders and quality profiles when you open Settings → Connections and keeps the last known options in SQLite for each configured Sonarr and Radarr server. Use Test connection for a new address or API key. Save checks both selections against the live server. Saved connections persist across restarts. Removing a connection disconnects that provider. Set each server URL without the API suffix. Verify mappings, profiles, guide coverage and the daily limit before enabling automatic requests. Set **Requests per day** to **0** for no daily limit (the default). The count resets at midnight in the time zone set in Settings → Account. A positive limit counts each attempted submission once across all channels. Turn off **Automatic requests** to pause automatic submissions. The tracked storage limit still applies. Uncertain writes stay in Review and do not retry automatically.
 
 - Silo rechecks eligibility and requests explicit seasons. Seerr requests one movie or season through its approval workflow. Replay never removes their files.
-- Choose **Shared library** for existing Sonarr and Radarr servers. Select the root folders mapped to /media/TVShows and /media/Movies. Replay never adopts existing titles. New entries start unmonitored. Moving, monitoring or changing tags ends management. Shared cleanup requires explicit opt-in under Settings → Requests → Title matching.
-- Choose **Dedicated to Replay** only for separate instances with exclusive writable roots at /replay/TVShows or /replay/Movies. Mount the same parent read-only for Replay using TEMP_MEDIA_DIR. Sonarr targets individual episodes and Radarr targets movies. Check Review records before retrying.
+- Choose **Shared library** for existing Sonarr and Radarr servers. Select the root folders mapped to /media/TVShows and /media/Movies. Replay never adopts existing titles. New entries start unmonitored. Moving, monitoring or changing tags ends management. Shared cleanup requires explicit opt-in under Settings → Requests → Storage & cleanup.
+- Choose **Dedicated to Replay** only for separate instances with exclusive writable roots at /replay/TVShows or /replay/Movies. Mount the same parent read-only for Replay using TEMP_MEDIA_DIR. Radarr targets movies. Check Review records before retrying.
 
 ### Library naming
 
-Replay passes the selected root folder to Sonarr or Radarr. The provider chooses the title folder and handles file naming. Replay keeps the season-folder setting returned by Sonarr’s lookup API, which may differ from the last option a user chose in Sonarr’s web interface. Replay adds no custom tags, marker files or folder prefixes for new titles. It records the returned path, provider IDs and original tags in SQLite.
+Replay passes the selected root folder to Sonarr or Radarr. The provider chooses the title folder and handles file naming. Replay keeps the season-folder setting returned by Sonarr’s lookup API, which may differ from the last option a user chose in Sonarr’s web interface. Replay records the returned path, provider IDs and original tags in SQLite. It leaves folder names and files alone.
+
+Under **Settings → Requests**, select **Sonarr** for TV shows to see two options.
+
+- **Sonarr requests** defaults to **Individual episodes**. **Full seasons** sends one search with every episode ID Sonarr lists for that season, including episodes outside the guide. Sonarr may download separate episodes. A season counts once toward the daily limit. Acquisitions, import checks, pins and cleanup track each episode separately.
+- **Sonarr series tag** is optional. Enter `replay` or another label of up to 64 letters, digits or hyphens. Replay lowercases the label and reuses or creates it when adding a new series. Changing or clearing the field leaves existing series and tags untouched.
+
+The scope applies to automatic and one-time requests. Replay leaves monitoring off. It skips a full season if it already tracks any episode in it, or if Sonarr reports existing files, monitoring, conflicting downloads or incomplete episode data. Use individual episodes for a partially acquired season managed by Replay.
 
 Stopping Replay leaves the titles and files in Sonarr and Radarr. Automatic requests and cleanup stop with Replay. Keep the database if you want to resume managing those files later. A fresh installation will treat them as existing library content.
 
@@ -150,15 +157,19 @@ The Requests summary counts all recorded attempts across every tab and search fi
 
 Enable **Automatic requests** to submit confident matches and saved selections during guide refreshes, within the lookahead, daily cap and tracked storage limit. Sonarr must list the requested season. Silo and Seerr request entire seasons. Unresolved matches are skipped. Advanced mappings are optional ID overrides.
 
-Replay checks for acquired files each refresh. The budget stops new submissions once recorded managed bytes reach the threshold. Pending downloads, season packs, shared-provider media and recycle bins can consume additional space. Use a filesystem quota for a hard limit.
+**No searches?** Check the status at the top of **Requests** after a guide refresh. Confirm that automatic requests are on, a provider is selected and at least one channel is eligible in **Settings → Channels**. Review unresolved titles in **Missing media**. Existing Sonarr or Radarr titles outside Replay stay protected. A **Check mount** result means Replay needs access to a matched file. Changing cleanup settings won’t start a search.
+
+Clear **Storage limit** or enter **0** to remove the storage cap. With a positive limit, Replay stops new submissions once recorded managed bytes reach the threshold. Pending downloads, season packs, shared-provider media and recycle bins can consume additional space. Use a filesystem quota for a hard limit.
 
 ### Retention
+
+Under **Settings → Requests → Storage & cleanup**, clear **Retention** or enter **0** to keep files indefinitely after their last scheduled use. A positive value gives files that many hours before they become eligible for cleanup. Explicitly selecting files for cleanup or choosing **Clean up unused media** when removing channels overrides retention. Choose **Off · preview deletions only** to prevent all deletions. Searches and downloads work with cleanup off.
 
 Removing a channel in **Settings** queues a guide refresh. You can remove every channel, for example before switching XMLTV providers. Replay then publishes an empty guide and playlist, and cleanup stays paused until you add channels and their guide coverage is complete. By default, unused downloads keep their normal grace period, with future airings on the removed channel counted only up to removal time.
 
 Select **Clean up unused media** before saving to skip that grace period for downloads linked to the removed channels. Replay still requires two complete scans at least an hour apart and respects dry run, ownership checks, pins and other channels’ schedules. Pending downloads continue and are checked after import. Older files that Replay cannot link to a channel follow normal retention.
 
-Dry run shows **Would remove** with the file path in Requests → Acquisitions. Pin a file with **Keep forever**. The dedicated-only setting never authorizes shared deletion. To include shared Sonarr and Radarr instances, select **On · include verified shared library files**. Check the provider recycle bin before enabling deletion. Replay removes individual episode or movie files through the provider and leaves the title in place.
+Preview mode shows **Would remove** with the file path in Requests → Acquisitions. Pin a file with **Keep forever**. The dedicated-only setting never authorizes shared deletion. To include shared Sonarr and Radarr instances, select **On · include verified shared library files**. Check the provider recycle bin before enabling deletion. Replay removes individual episode or movie files through the provider and leaves the title in place.
 
 An airing or scheduled substitute extends retention. Replay checks the grace period, complete channel coverage and two eligible scans at least an hour apart. Changing settings or pinning resets confirmation. The second scan must use a guide downloaded after the first, so a longer refresh interval can delay deletion. File identity, path, size, provider ownership and monitoring must still match. Multi-episode files are protected.
 
@@ -168,7 +179,7 @@ Shared files additionally require the recorded provider identity, original path 
 
 Open **Requests → Acquisitions** to see why a file is protected, when its grace period ends, or when its next confirmation check can run. The time shown is the earliest eligible check. Actual deletion depends on the refresh interval and a successful scan.
 
-With deletion enabled and a complete guide, select unused managed files still in their grace period and choose **Clean up selected files**. Confirm the selection to skip the remaining grace period. Replay queues a refresh and still requires ownership verification and two eligible scans at least an hour apart. Use **Keep forever** to cancel cleanup for a file. A new scheduled use also cancels early cleanup.
+With deletion enabled and a complete guide, select unused managed files and choose **Clean up selected files**. Confirm the selection to override retention for those files. Replay queues a refresh and still requires ownership verification and two eligible scans at least an hour apart. Use **Keep forever** to cancel cleanup for a file. A new scheduled use also cancels early cleanup.
 
 For automatic retries, Replay checks each attempt in order. The first grab must come from the original user-invoked search. Each failed download must have a matching failure record followed within two minutes by an automatic search grab with a new download ID. Manual retries, overlapping attempts, missing records and multiple imports keep the file protected.
 
@@ -183,7 +194,7 @@ Replay checks its own active Seerr requests on the guide refresh and minute poll
 
 ### One-time episode test
 
-With Sonarr selected, open a missing episode in Requests. Confirm the match and choose **Request episode**. A successful current scan can support a one-time Sonarr or Radarr request even if another channel has gaps. Cleanup still requires full coverage. The action verifies the title and applies the daily limit, storage limit and duplicate checks. It can add an unmonitored show and issue one episode search even when automatic requests are off. Use **Refresh guide and imports** to check progress. Review an uncertain result in Sonarr before taking further action.
+With Sonarr set to **Individual episodes**, open a missing episode in Requests. Confirm the match and choose **Request episode**. A successful current scan can support a one-time Sonarr or Radarr request even if another channel has gaps. Cleanup still requires full coverage. The action verifies the title and applies the daily limit, storage limit and duplicate checks. It can add an unmonitored show and issue one episode search even when automatic requests are off. Use **Refresh guide and imports** to check progress. Review an uncertain result in Sonarr before taking further action.
 
 Replay checks pending imports every minute during the first 24 hours. A verified import updates the affected schedules in SQLite without submitting requests or running retention. Refresh the guide in Silo to pick up changes to previously unavailable listings.
 
