@@ -24,12 +24,13 @@ import filler
 import guide_sync
 import integrations
 import manager
+import media_paths
 import playout
 import preferences
 import progress
 import title_lookup
 from library import Library, coverage, playback, schedule_alternates
-from lineup import DATA, Silo, channel_path, env
+from lineup import DATA, ROOT, Silo, channel_path, env
 
 app = Flask(__name__)
 access.register(app)
@@ -82,6 +83,7 @@ def restore():
             or fetched != info["fetched"]
             or not 0 <= now - fetched < interval
             or controls.force.is_set()
+            or playout.pending_mounts(db, now)
         ):
             return 0
         if not feed.remote(source):
@@ -133,10 +135,15 @@ def match_slots(result, prior, recheck, verify_missing, forced, result_mapping):
                     if k not in ("status", "path")
                 )
                 and (not recheck or old["status"] != "Managed")
+                and old["status"] != "Check mount"
                 and not old["status"].startswith("Silo ")
                 and not (
                     (not old["path"] and verify_missing)
-                    or (recheck and old["path"] and not Path(old["path"]).is_file())
+                    or (
+                        recheck
+                        and old["path"]
+                        and not media_paths.readable(old["path"])
+                    )
                 )
             ):
                 slot.update(old)
@@ -148,7 +155,7 @@ def match_slots(result, prior, recheck, verify_missing, forced, result_mapping):
     if not unresolved:
         return 0, None
     files = connections.get("MATCH_MODE", "files") == "files"
-    matcher = Library(Path("/media"), unresolved) if files else Silo()
+    matcher = Library(ROOT, unresolved) if files else Silo()
     if not files:
         matcher.pins.update(
             {k: v["tmdb"] for k, v in result_mapping.items() if "tmdb" in v}
@@ -186,10 +193,10 @@ def build_channels(result, keys, cfg, rules, clips, previous, imports, library=N
         rules.get(k, broadcast.DEFAULT_RULE) != "off" for k in changed
     ):
         if connections.get("MATCH_MODE", "files") == "files" or all(
-            Path("/media", d).is_dir() for d in ("Movies", "TVShows")
+            (ROOT / d).is_dir() for d in ("Movies", "TVShows")
         ):
             if library is None or not library.covers(slots):
-                library = Library(Path("/media"), slots)
+                library = Library(ROOT, slots)
     ready = (
         s
         for key, ch in result.items()
@@ -666,13 +673,16 @@ def preview(key, start):
     slot = next((s for s in channel.get("slots", []) if s["start"] == start), None)
     if not slot or not playback(slot)["path"]:
         abort(404)
+    target = media_paths.readable(playback(slot)["path"])
+    if not target:
+        abort(404)
     if not capacity.acquire(False):
         abort(503)
     try:
         duration = min(15, slot["end"] - slot["start"])
         seek = 0
         cmd = encoder(
-            playback(slot)["path"],
+            str(target),
             seek,
             min(duration, slot["end"] - start - seek),
             0,
@@ -922,6 +932,9 @@ def stream(key):
             else min(now + 30, slot["start"] if slot else now + 30)
         )
         path = playback(slot)["path"] if active and slot["start"] != exhausted else None
+        if path:
+            target = media_paths.readable(path)
+            path = str(target) if target else None
         ident = None
         graphics = ""
         seek = 0

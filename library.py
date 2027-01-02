@@ -4,6 +4,7 @@ import os
 from collections import defaultdict
 from pathlib import Path
 
+import media_paths
 from broadcast import DEFAULT_RULE, smart_choice
 from naming import (
     EXTRA,
@@ -16,38 +17,68 @@ from naming import (
 from naming import episode as parse_episode
 
 
-def videos(folder, *, nested=False):
+def videos(folder, root, *, nested=False, ancestors=()):
     """Yield media and top-level folders using directory entry types on network mounts."""
+    target = media_paths.resolve(folder, root)
+    if not target or target in ancestors:
+        if folder.parent == root:
+            raise OSError("Check library mount")
+        return
+    ancestors = (*ancestors, target)
     with os.scandir(folder) as entries:
         for entry in entries:
             if entry.name.startswith("."):
                 continue
             path = Path(entry.path)
-            if entry.is_dir(follow_symlinks=False):
-                if not nested:
-                    yield path, True
-                elif not EXTRA.search(entry.name) and entry.name.casefold() not in {
-                    "specials",
-                    "bdmv",
-                    "video_ts",
-                }:
-                    yield from videos(path, nested=True)
-            elif (
-                path.suffix.lower() in VIDEO
-                and not EXTRA.search(path.stem)
-                and entry.is_file(follow_symlinks=False)
-            ):
-                yield path, False
+            video = path.suffix.lower() in VIDEO
+            if entry.is_symlink():
+                if not media_paths.allow_links():
+                    continue
+                # Do not stat every video on a remote mount. Check the target
+                # when matching, so broken file links report Check mount.
+                if video:
+                    if not EXTRA.search(path.stem):
+                        yield path, False
+                    continue
+                target = media_paths.resolve(path, root)
+                if not target or not target.is_dir():
+                    continue
+            elif not entry.is_dir(follow_symlinks=False):
+                if (
+                    video
+                    and not EXTRA.search(path.stem)
+                    and entry.is_file(follow_symlinks=False)
+                ):
+                    yield path, False
+                continue
+
+            if not nested:
+                yield path, True
+            elif not EXTRA.search(entry.name) and entry.name.casefold() not in {
+                "specials",
+                "bdmv",
+                "video_ts",
+            }:
+                yield from videos(path, root, nested=True, ancestors=ancestors)
+
+
+def playable(path, root):
+    target = media_paths.readable(path, root)
+    try:
+        return target and target.stat().st_size > 0
+    except OSError:
+        return False
 
 
 class Library:
     def __init__(self, root, slots):
+        self.root = root
         self.files = defaultdict(list)
         self.shows = defaultdict(set)
         wanted = {normalize(s["title"]) for s in slots}
         wanted.discard("")
         self.indexed = wanted
-        for folder, directory in videos(root / "TVShows"):
+        for folder, directory in videos(root / "TVShows", root):
             if not directory:
                 token = parse_episode(folder.stem)
                 if token:
@@ -62,7 +93,7 @@ class Library:
                 continue
             for name in names:
                 self.shows[name].add(folder.name if pack is None else (title, year))
-            for path, _ in videos(folder, nested=True):
+            for path, _ in videos(folder, root, nested=True):
                 season = pack
                 for segment in path.relative_to(folder).parts[:-1]:
                     hint = season_folder(segment)
@@ -73,7 +104,7 @@ class Library:
                     for name in names:
                         self.files[name, token[0], token[1]].append(path)
 
-        for folder, directory in videos(root / "Movies"):
+        for folder, directory in videos(root / "Movies", root):
             name, year = title_year(folder.name if directory else folder.stem)
             if name not in wanted:
                 continue
@@ -81,7 +112,7 @@ class Library:
                 if year:
                     self.files[name, year, 0].append(folder)
                 continue
-            for path, _ in videos(folder, nested=True):
+            for path, _ in videos(folder, root, nested=True):
                 file_name, file_year = title_year(path.stem)
                 if year and normalize(path.stem) == name:
                     file_name, file_year = name, year
@@ -111,12 +142,7 @@ class Library:
         elif paths:
             p = paths[0]
             s["status"] = "Check mount"
-            if (
-                not p.is_symlink()
-                and p.is_file()
-                and p.stat().st_size
-                and os.access(p, os.R_OK)
-            ):
+            if playable(p, self.root):
                 s.update(path=str(p), status="Ready")
 
 
@@ -225,12 +251,7 @@ def schedule_alternates(
         ):
             continue
         path = paths[0]
-        if (
-            not path.is_symlink()
-            and path.is_file()
-            and path.stat().st_size
-            and os.access(path, os.R_OK)
-        ):
+        if playable(path, library.root):
             episodes[name].append(
                 dict(path=str(path), season=season, episode=episode, year=0)
             )

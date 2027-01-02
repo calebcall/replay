@@ -1,5 +1,6 @@
 """Integration tests for durable publication, restart and incremental scheduling."""
 
+import os
 import sqlite3
 import tempfile
 import time
@@ -181,6 +182,49 @@ class PlayoutTests(TestCase):
         for mock in (self.ensure, self.load, self.resolve, self.build, self.sync):
             mock.assert_not_called()
         self.assertNotIn("private", str(manager.load(self.db, "playout", {})))
+
+    def test_restart_retries_only_mount_failure_even_without_new_xmltv(self):
+        def resolve(s):
+            if s["title"] == "Alpha" and s["episode"] == 1:
+                s.update(status="Check mount", path=None)
+
+        self.resolve.side_effect = resolve
+        self.refresh()
+        self.assertEqual(app.restore(), 0)
+        self.assertTrue(app.snapshot)
+        self.build.reset_mock()
+        self.resolve.reset_mock()
+        self.refresh()
+        self.resolve.assert_called_once()
+        self.build.assert_not_called()
+        self.assertEqual(app.restore(), 0)
+        self.resolve.reset_mock()
+        self.resolve.side_effect = lambda s: s.update(
+            path="/media/movie.mkv", status="Ready"
+        )
+        self.refresh()
+        self.resolve.assert_called_once()
+        self.assertEqual(set(self.build.call_args.args[0]), {"a"})
+        self.assertEqual(app.snapshot["a"]["slots"][0]["status"], "Ready")
+        self.assertGreater(app.restore(), 0)
+        self.resolve.reset_mock()
+        self.refresh()
+        self.resolve.assert_not_called()
+
+    def test_mount_policy_change_invalidates_matching_cache(self):
+        self.refresh()
+        for changes in (
+            dict(SILO_MEDIA_ROOT="/mnt/library"),
+            dict(ALLOW_SYMLINKS="true"),
+            dict(SYMLINK_ROOTS="/mnt/fuse"),
+            dict(ALLOW_SYMLINKS="false"),
+        ):
+            self.enterContext(patch.dict(os.environ, changes))
+            self.assertEqual(app.restore(), 0)
+            self.resolve.reset_mock()
+            self.refresh()
+            self.assertEqual(self.resolve.call_count, 4)
+            self.assertGreater(app.restore(), 0)
 
     def test_channel_edits_and_changed_listings_are_selective(self):
         self.refresh()

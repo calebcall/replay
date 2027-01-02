@@ -24,6 +24,28 @@ For air-date names, absolute numbering, or matches that depend on Silo metadata,
 
 Silo API matching compares full titles across search pages, ignoring punctuation, spacing, accents and case. Movies require the release year. For series, Replay checks the season and episode count and uses the episode’s air year to distinguish same-name shows when dates are available. If multiple matches remain, pagination changes, or the search exceeds 32 pages, use **Settings → Requests → Title matching → Advanced mappings** to specify the TMDB ID. Replay paces API calls and retries short rate limits automatically.
 
+## Symlinked libraries
+
+If your library contains links to a FUSE mount, Replay can follow them for playback and matching by filename or Silo API. This is off by default. Set `ALLOW_SYMLINKS=true` in `.env` with the current Compose file. Links that resolve inside `/media` need no extra configuration.
+
+For external targets, mount the target directory read-only and list its **container path** in `SYMLINK_ROOTS`. An absolute link to `/mnt/debrid/movies/film.mkv` must find that exact path inside Replay. Merge these lines into the existing service, keeping your other settings and volumes.
+
+```yaml
+services:
+  replay:
+    environment:
+      ALLOW_SYMLINKS: "true"
+      SYMLINK_ROOTS: /mnt/debrid
+    volumes:
+      - /mnt/debrid:/mnt/debrid:ro
+```
+
+Separate multiple target directories with colons. Use only trusted media directories. Replay ignores relative roots, parent traversal and the filesystem root. Provider ownership, cleanup and station clips still reject symlinks.
+
+Start the FUSE mount first, grant container user `10001` read and directory traversal access, then run `docker compose up -d` to apply the changes. For Silo API matching, `SILO_MEDIA_ROOT` is the library prefix in Silo's file paths, which may differ from the target mount.
+
+**Check mount** means Replay could not open the matched file. Replay retries affected listings on startup and each guide refresh, even if the XMLTV feed is unchanged. To recheck all matches immediately, select **Requests → Refresh guide and imports**. Keep your SQLite files intact.
+
 ## Interactive guide and playback rules
 
 Open the guide at the service root. Select a program for its original listing, substitute details, a short preview from the beginning of the file, or a one-time request for an eligible missing episode or movie. Requests require a verified provider ID. Search and availability filters show upcoming listings across the current guide. Coverage uses the playback timeline, with idle time counted separately from playable files.
@@ -41,7 +63,7 @@ Configure the XMLTV URL and refresh interval in **Settings → Connections**. Pu
 
 When a proposed XMLTV source lacks selected channel IDs, **Test connection** lists them. **Save** asks for confirmation before switching. Replay keeps the selection so you can replace missing IDs under **Settings → Channels**. Saving, and the refresh that follows, reuse a successful download of the same address for five minutes.
 
-Replay saves parsed XMLTV listings in `guide.db` and the published schedule in `replay.db`. The first run after this upgrade builds and saves the schedule. Subsequent starts restore the station lineup, exact airtimes, substitutes and bonus episodes before serving requests. A compatible, current schedule keeps its original refresh deadline. Restarting does not trigger another provider scan or Silo sync.
+Replay saves parsed XMLTV listings in `guide.db` and the published schedule in `replay.db`. The first run after this upgrade builds and saves the schedule. Subsequent starts restore the station lineup, exact airtimes, substitutes and bonus episodes before serving requests. A compatible, current schedule with no pending mount errors keeps its original refresh deadline. Changes to the media path mapping or symlink policy trigger a fresh match.
 
 A channel edit rebuilds only affected stations. Scheduled refreshes reuse unchanged matches and rebuild channels with new or changed listings, including the part of the guide that enters the lookahead. Replay rechecks missing Silo titles for external imports at the configured refresh interval. Use a manual refresh to check sooner. Changing playback timing affects the whole lineup. Replay saves changed schedules in one transaction and keeps up to 12 hours of recent playback history for repeat avoidance.
 
@@ -77,7 +99,7 @@ With **Daily resync** and **Bonus episodes**, Smart also fills gaps of more than
 
 Candidates must share a program type and genre. XMLTV sitcoms can also use Sonarr comedies, filtering out animation and children’s programming for live-action slots. It favors genre overlap, episodes aired least recently, similar years and a close runtime. When the scheduled US rating is recognized, cross-show picks need a recognized rating at or below it. Same-show episodes from filenames lack ratings, so this feature cannot enforce parental controls.
 
-Each Smart substitute must run for 60–100% of its slot. Replay uses measured file runtimes from Sonarr or Radarr where available. It checks the mounted path and file size before selection. Missing measurements use FFprobe, saved by path, size and modification time. Files outside the configured roots, symlinks, specials and combined episode files are excluded from the expanded pool. It checks up to eight new candidates per slot and 128 per refresh. An unknown duration disqualifies a file. A two-hour gap protects against repeats on the station, including upcoming exact matches. Recent history is held in memory and resets on restart. If no candidate qualifies, the station uses its break setting.
+Each Smart substitute must run for 60–100% of its slot. Replay uses measured file runtimes from Sonarr or Radarr where available. It checks the mounted path and file size before selection. Missing measurements use FFprobe, saved by path, size and modification time. Files outside the allowed roots, specials and combined episode files are excluded from the expanded pool. It checks up to eight new candidates per slot and 128 per refresh. An unknown duration disqualifies a file. A two-hour gap protects against repeats on the station, including upcoming exact matches. Recent history is held in memory and resets on restart. If no candidate qualifies, the station uses its break setting.
 
 Choose **Station name** for a corner label or **Station name and Now / Next** for a six-second banner when playback starts or viewers tune in. The banner uses what actually plays and only names the next program when the adjacent slot has playable media. Preview a program in the guide to check the graphics.
 

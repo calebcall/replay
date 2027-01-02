@@ -5,10 +5,10 @@ import zlib
 from bisect import bisect_right
 from collections import defaultdict
 from datetime import datetime, timedelta
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import broadcast
+import media_paths
 import progress
 from library import add_managed_episodes, normalize, playback
 
@@ -458,10 +458,7 @@ def pack(group, pool, reserved, length, bonus, cursor, warm, recent=None, fill=N
         for number, (season, episode, path) in enumerate(choices):
             if number % broadcast.PROBES == 0:
                 warm(c[2] for c in choices[number : number + broadcast.PROBES])
-            try:
-                if Path(path).resolve(strict=True) != Path(path):
-                    continue
-            except (OSError, RuntimeError):
+            if not media_paths.readable(path):
                 continue
             seconds = length(path)
             if seconds and seconds <= room:
@@ -505,21 +502,18 @@ def schedule(source, library, cfg, previous, now, managed=(), catalog=(), rules=
 
     checked = set()
 
-    def direct(path):
+    def playable(path):
         if path not in checked:
-            try:
-                if Path(path).resolve(strict=True) != Path(path):
-                    return False
-            except (OSError, RuntimeError):
+            if not media_paths.readable(path):
                 return False
             checked.add(path)
         return True
 
     def bonus_length(path):
-        return length(path) if direct(path) else 0
+        return length(path) if playable(path) else 0
 
     def warm(paths):
-        broadcast.measure(p for p in paths if p not in durations and direct(p))
+        broadcast.measure(p for p in paths if p not in durations and playable(p))
 
     broadcast.measure(
         (

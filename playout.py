@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import sqlite3
 from collections.abc import Mapping
 from contextlib import closing
@@ -9,6 +10,7 @@ from contextlib import closing
 import connections
 import filler
 import manager
+import media_paths
 
 # Bump when previously generated schedules can no longer be played as stored.
 VERSION = 1
@@ -150,6 +152,20 @@ def publish(db, cfg, info, result, changed, policies, now):
     return Published(names)
 
 
+def pending_mounts(db, now):
+    # Look at the source listings. Playback can show idle time or a substitute instead.
+    return (
+        db.execute(
+            """SELECT 1 FROM playout_channels c, json_each(c.source, '$.slots') s
+           WHERE instr(c.source, '"Check mount"')
+             AND json_extract(s.value, '$.status') = 'Check mount'
+             AND json_extract(s.value, '$.end') > ? LIMIT 1""",
+            (now,),
+        ).fetchone()
+        is not None
+    )
+
+
 def valid(db, info, now):
     """An expired station, missing row or truncated schedule needs a new build."""
     rows = db.execute("""SELECT c.channel,max(s.stop) FROM playout_channels c
@@ -162,12 +178,22 @@ def valid(db, info, now):
 
 def configuration(cfg, rules, clips):
     # Secrets and credential-bearing URLs never go into the schedule metadata.
+    # Keep the existing warm cache for installations using the original defaults.
+    mounts = {}
+    for key in ("MEDIA_ROOT", "SILO_MEDIA_ROOT"):
+        value = os.environ.get(key, "/media")
+        if value != "/media":
+            mounts[key] = value
+    if media_paths.allow_links():
+        mounts["links"] = [str(root) for root in media_paths.extra_roots()]
+    mount_settings = [mounts] if mounts else []
     match = digest(
         [
             connections.get(k)
             for k in ("MATCH_MODE", "SILO_URL", "PROFILE_ID", "SILO_KEY")
         ]
         + [cfg["mapping"]]
+        + mount_settings
     )
     pool = [
         connections.get(p + "_" + k)
@@ -178,6 +204,7 @@ def configuration(cfg, rules, clips):
     policies = {
         key: digest(
             [
+                *mount_settings,
                 timing,
                 pool,
                 rules.get(key),

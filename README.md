@@ -25,7 +25,7 @@ You need Docker with Compose v2, an XMLTV URL or file, and a folder containing b
     └── Community/Season 01/Community S01E01.mkv
 ```
 
-Replay mounts this folder read-only. Container user `10001` needs permission to read the files and traverse the directories.
+Replay mounts this folder read-only. Container user `10001` needs permission to read the files and traverse the directories. If your library uses symlinks to a FUSE mount, see [Symlinked libraries](docs/configuration.md#symlinked-libraries).
 
 ### 2. Choose an installation method
 
@@ -45,6 +45,8 @@ services:
       HOST: 0.0.0.0
       HTTP_PORT: "8080"
       SILO_MEDIA_ROOT: ${SILO_MEDIA_ROOT:-/media}
+      ALLOW_SYMLINKS: "${ALLOW_SYMLINKS:-false}"
+      SYMLINK_ROOTS: "${SYMLINK_ROOTS:-}"
       BASE_URL: ${BASE_URL:-http://127.0.0.1:8787}
     volumes:
       - state:/app/data
@@ -139,6 +141,7 @@ Automatic requests start off. **Zero means no daily limit.** Set a positive cap 
 | Symptom | What to check |
 | --- | --- |
 | No stations in search | Test the XMLTV source, save it and wait for the refresh. The feed must contain current or upcoming listings. |
+| Check mount | Verify `SILO_MEDIA_ROOT`, the container mounts and link targets. Choose **Requests → Refresh guide and imports** after fixing them. |
 | Everything is off air | Verify the media mount, directory names, file permissions and episode numbering. Try a station with a known match. |
 | Silo cannot open a stream | Check that Silo can reach the address in the playlist. After changing `.env`, run `docker compose up -d` again. |
 | New files appear in Replay but not in Silo | Check Silo’s library scan history. For network storage, consider [Silo’s Sonarr and Radarr webhooks](docs/configuration.md#notify-silo-about-imports). |

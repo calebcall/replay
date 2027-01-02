@@ -15,6 +15,7 @@ import requests
 from defusedxml.ElementTree import iterparse
 
 import connections
+import media_paths
 from naming import normalize
 
 env = os.environ
@@ -212,12 +213,8 @@ def local_file(files):
             continue
         try:
             rel = Path(f["file_path"]).relative_to(env.get("SILO_MEDIA_ROOT", "/media"))
-            path = (ROOT / rel).resolve()
-            if (
-                path.is_relative_to(ROOT.resolve())
-                and path.is_file()
-                and os.access(path, os.R_OK)
-            ):
+            path = ROOT / rel
+            if media_paths.readable(path, ROOT):
                 return str(path)
         except (ValueError, OSError):
             continue

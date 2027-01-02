@@ -9,6 +9,8 @@ services:
       HOST: 0.0.0.0
       HTTP_PORT: "8080"
       SILO_MEDIA_ROOT: ${SILO_MEDIA_ROOT:-/media}
+      ALLOW_SYMLINKS: "${ALLOW_SYMLINKS:-false}"
+      SYMLINK_ROOTS: "${SYMLINK_ROOTS:-}"
       BASE_URL: ${BASE_URL:-http://127.0.0.1:8787}
     volumes:
       - state:/app/data

@@ -6,6 +6,7 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+import media_paths
 import runtimes
 
 RATINGS = {
@@ -34,6 +35,10 @@ PROBES = 4
 
 def runtime(path):
     try:
+        target = media_paths.readable(path)
+        if not target:
+            return 0
+        path = str(target)
         stat = os.stat(path)
         known = runtimes.get(path, stat.st_mtime_ns, stat.st_size)
         if known is not None:
@@ -84,14 +89,11 @@ def rating(slot):
 
 def available(item):
     path = Path(item["path"])
+    if not path.is_relative_to(item["root"]):
+        return False
+    target = media_paths.readable(path)
     try:
-        return (
-            path.is_relative_to(item["root"])
-            and path.resolve(strict=True) == path
-            and path.is_file()
-            and path.stat().st_size == item["size"]
-            and os.access(path, os.R_OK)
-        )
+        return target is not None and target.stat().st_size == item["size"]
     except (OSError, RuntimeError):
         return False
 
